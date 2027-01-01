@@ -2,3 +2,5 @@
 /kubectl-sveltos
 /dist/
 *.sigstore.json
+*.test
+*.prof
