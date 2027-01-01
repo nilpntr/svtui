@@ -121,7 +121,7 @@ func SummaryHealth(cs ClusterSummary) (HealthLevel, []Diagnostic) {
 			diags = append(diags, Diagnostic{
 				Severity: "WARN",
 				Source:   "Helm/" + rel,
-				Summary:  "Drift detected — redeploy pending",
+				Summary:  "Drift detected, redeploy pending",
 			})
 		}
 		if hr.LatestVersion != "" && hr.ChartVersion != "" && hr.LatestVersion != hr.ChartVersion {

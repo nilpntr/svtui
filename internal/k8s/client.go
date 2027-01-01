@@ -149,6 +149,7 @@ func (c *KubeClient) connect(contextName string) error {
 	}
 	cfg.QPS = 50
 	cfg.Burst = 100
+	cfg.WarningHandler = rest.NoWarnings{}
 	dyn, err := dynamic.NewForConfig(cfg)
 	if err != nil {
 		return fmt.Errorf("create dynamic client: %w", err)

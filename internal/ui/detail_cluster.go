@@ -377,8 +377,7 @@ func (d *clusterDetail) rebuild() {
 		cardLines = append(cardLines, dimStyle.Render("ActiveWindow: ")+strings.Join(winParts, "  ·  "))
 	}
 
-	cardStyle := boxStyle.BorderForeground(healthColor(lvl)).Width(max(w, 24))
-	pg.add(cardStyle.Render(strings.Join(cardLines, "\n")))
+	pg.add(renderCard(healthColor(lvl), w, cardLines))
 
 	// Diagnostics & Failures Banner
 	if banner := renderDiagnosticsBanner(diags, w); banner != "" {

@@ -109,16 +109,16 @@ func newNamespacePicker(isDark bool, infos []sveltos.NamespaceInfo, current stri
 					labelStyle = accentStyle.Bold(selected || isCurrent)
 				}
 
-				counts := on(bg, mutedStyle, fmt.Sprintf("%dP %dS %dC", info.Profiles, info.Summaries, info.Clusters))
-				rightParts := []string{counts}
+				counts := on(bg, mutedStyle, fmt.Sprintf("%2d prof · %2d sum · %2d cl", info.Profiles, info.Summaries, info.Clusters))
+				errSlot := bg.Render("       ")
 				if info.Errors > 0 {
-					rightParts = append(rightParts, badge(fmt.Sprintf("%d err", info.Errors), cCrit))
+					errSlot = fixedBadge(fmt.Sprintf("%d err", info.Errors), 5, cCrit)
 				}
-				right := strings.Join(rightParts, bg.Render(" "))
-				room := max(width-lipgloss.Width(left)-lipgloss.Width(right)-1, 6)
+				right := counts + bg.Render(" ") + errSlot
+				room := max(width-cells(left)-cells(right)-1, 6)
 				label := on(bg, labelStyle, ansi.Truncate(name, room, "…"))
-				gap := max(width-lipgloss.Width(left)-lipgloss.Width(label)-lipgloss.Width(right), 1)
-				return ansi.Truncate(left+label+bg.Render(strings.Repeat(" ", gap))+right, width, "")
+				gap := max(width-cells(left)-cells(label)-cells(right), 1)
+				return left + label + bg.Render(strings.Repeat(" ", gap)) + right
 			},
 			onSelect: func() tea.Msg {
 				return setNamespaceMsg{ns: info.Name}
@@ -163,9 +163,9 @@ func newContextPicker(isDark bool, ctxs []sveltos.ContextInfo) *pickerOverlay {
 					rightParts = append(rightParts, on(bg, dimStyle, ansi.Truncate(server, maxSrv, "…")))
 				}
 				right := strings.Join(rightParts, bg.Render("  "))
-				room := max(width-lipgloss.Width(left)-lipgloss.Width(right)-1, 8)
+				room := max(width-cells(left)-cells(right)-1, 8)
 				label := on(bg, boldStyle.Bold(selected || c.Current), ansi.Truncate(name, room, "…"))
-				gap := max(width-lipgloss.Width(left)-lipgloss.Width(label)-lipgloss.Width(right), 1)
+				gap := max(width-cells(left)-cells(label)-cells(right), 1)
 				return ansi.Truncate(left+label+bg.Render(strings.Repeat(" ", gap))+right, width, "")
 			},
 			onSelect: func() tea.Msg {
@@ -202,9 +202,9 @@ func newClusterPicker(isDark bool, clusters []sveltos.ManagedCluster, currentKey
 			}
 			left := mark + curDot
 			right := on(bg, dimStyle, countWord(len(sorted), "cluster"))
-			room := max(width-lipgloss.Width(left)-lipgloss.Width(right)-1, 8)
+			room := max(width-cells(left)-cells(right)-1, 8)
 			label := on(bg, accentStyle.Bold(selected || allCur), ansi.Truncate("<all clusters>", room, "…"))
-			gap := max(width-lipgloss.Width(left)-lipgloss.Width(label)-lipgloss.Width(right), 1)
+			gap := max(width-cells(left)-cells(label)-cells(right), 1)
 			return ansi.Truncate(left+label+bg.Render(strings.Repeat(" ", gap))+right, width, "")
 		},
 		onSelect: func() tea.Msg {
@@ -252,20 +252,20 @@ func newClusterPicker(isDark bool, clusters []sveltos.ManagedCluster, currentKey
 				if isCurrent {
 					curDot = on(bg, okStyle, "● ")
 				}
-				left := mark + curDot + on(bg, gStyle, glyph+" ")
+				left := mark + curDot + on(bg, gStyle, pad(glyph, 2))
 
-				modeBadge := badge("PUSH", cAccent)
+				modeBadge := fixedBadge("PUSH", 4, cAccent)
 				if c.PullMode {
-					modeBadge = badge("PULL", cDone)
+					modeBadge = fixedBadge("PULL", 4, cDone)
 				}
-				rightParts := []string{on(bg, stStyle, statusText), modeBadge}
+				rightParts := []string{on(bg, stStyle, pad(statusText, 8)), modeBadge}
 				if ver != "" {
-					rightParts = append(rightParts, on(bg, dimStyle, ver))
+					rightParts = append(rightParts, on(bg, dimStyle, pad(ver, 8)))
 				}
 				right := strings.Join(rightParts, bg.Render(" "))
-				room := max(width-lipgloss.Width(left)-lipgloss.Width(right)-1, 8)
+				room := max(width-cells(left)-cells(right)-1, 8)
 				label := on(bg, boldStyle.Bold(selected || isCurrent), ansi.Truncate(short, room, "…"))
-				gap := max(width-lipgloss.Width(left)-lipgloss.Width(label)-lipgloss.Width(right), 1)
+				gap := max(width-cells(left)-cells(label)-cells(right), 1)
 				return ansi.Truncate(left+label+bg.Render(strings.Repeat(" ", gap))+right, width, "")
 			},
 			onSelect: func() tea.Msg {

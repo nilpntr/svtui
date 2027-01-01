@@ -64,14 +64,15 @@ func (l *listScreen) closesPeek(msg tea.KeyPressMsg) bool {
 func (l *listScreen) beside() bool { return l.width >= peekBeside }
 
 func (l *listScreen) sizePeek(width, height int) (int, int) {
-	w, h, pw, ph := width, max(height-1, 0), width, 0
+	w, h, pw, ph := width, max(height-2, 0), width, 0
 	if l.beside() {
 		w = (width - 1) / 2
 		pw = max(width-w-1, 1)
 		ph = max(height-1, 1)
 	} else {
-		h = max((height-2)/3, 1)
-		ph = max(height-h-2, 1)
+		// Stacked: columnHeader(1) + listRows(h) + modeBar(1) + divider(1) + peekTitle(1) + peekRows(ph) = height
+		h = max((height-4)/3, 1)
+		ph = max(height-h-4, 1)
 	}
 	l.peek.vp.SetWidth(max(pw, 1))
 	l.peek.vp.SetHeight(max(ph, 1))
@@ -196,7 +197,8 @@ func (l *listScreen) withPeek(rows string) string {
 		}
 	}
 	if !l.beside() {
-		return rows + "\n" + pane
+		sepLine := ruleStyle.Render(strings.Repeat("─", max(l.width, 1)))
+		return rows + "\n" + sepLine + "\n" + pane
 	}
 	divider := ruleStyle.Render(strings.TrimSuffix(strings.Repeat("│\n", max(l.height, 1)), "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.PlaceHorizontal(l.list.Width(), lipgloss.Left, rows), divider, pane)
@@ -772,8 +774,13 @@ func actionStyle(action string) lipgloss.Style {
 }
 
 func featureMatrixCompact(features []sveltos.FeatureSummary) string {
+	return featureMatrixOn(lipgloss.NewStyle(), features)
+}
+
+// featureMatrixOn renders compact feature status glyphs preserving row background bg.
+func featureMatrixOn(bg lipgloss.Style, features []sveltos.FeatureSummary) string {
 	if len(features) == 0 {
-		return dimStyle.Render("—")
+		return on(bg, dimStyle, "─")
 	}
 	parts := make([]string, 0, len(features))
 	for _, fs := range features {
@@ -791,9 +798,9 @@ func featureMatrixCompact(features []sveltos.FeatureSummary) string {
 			}
 		}
 		g, st := featureGlyph(fs.Status)
-		parts = append(parts, st.Render(short+g))
+		parts = append(parts, on(bg, st, short+g))
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, bg.Render(" "))
 }
 
 func wrapStyledPairs(pairs []string, maxW int) []string {

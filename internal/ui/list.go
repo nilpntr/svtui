@@ -170,11 +170,11 @@ func (i profileItem) FilterValue() string {
 func (i profileItem) row(width int, current bool) string {
 	p, r, bg := i.profile, i.rollup, rowBG(current)
 	g, gStyle := healthGlyph(r.Health)
-	kindTag := badge("CP", cAccent)
+	kindTag := fixedBadge("CP", 2, cAccent)
 	if !p.IsClusterScoped() {
-		kindTag = badge("P", cDone)
+		kindTag = fixedBadge("P", 2, cDone)
 	}
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ") + kindTag + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + kindTag + bg.Render(" ")
 
 	var suffix string
 	if r.TopError != "" {
@@ -182,7 +182,13 @@ func (i profileItem) row(width int, current bool) string {
 		if r.Health != sveltos.HealthFailed {
 			errSt = warnStyle
 		}
-		suffix = on(bg, errSt, flat(r.TopError))
+		errTxt := flat(r.TopError)
+		if r.Drifted > 0 && !strings.Contains(strings.ToLower(errTxt), "drift") {
+			errTxt += fmt.Sprintf(" · drift:%d", r.Drifted)
+		}
+		suffix = on(bg, errSt, errTxt)
+	} else if r.Drifted > 0 {
+		suffix = on(bg, warnStyle, fmt.Sprintf("drift:%d", r.Drifted))
 	} else if p.ClusterSelector != "" {
 		suffix = on(bg, dimStyle, flat(p.ClusterSelector))
 	}
@@ -192,10 +198,7 @@ func (i profileItem) row(width int, current bool) string {
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(p.CreatedAt))),
 		on(bg, mutedStyle, fmt.Sprintf("tier:%-3d", p.Tier)),
 		on(bg, smStyle, pad(smText, 6)),
-		progressBar(r.Provisioned, r.Failed, r.Matching, 6),
-	}
-	if r.Drifted > 0 {
-		cols = append(cols, on(bg, warnStyle, fmt.Sprintf("drift:%d", r.Drifted)))
+		progressBarOn(bg, r.Provisioned, r.Failed, r.Matching, 6),
 	}
 	return renderRowLine(width, left, flat(i.displayName()), boldStyle.Bold(current), suffix, cols, bg)
 }
@@ -265,7 +268,7 @@ func (i summaryItem) FilterValue() string {
 func (i summaryItem) row(width int, current bool) string {
 	cs, bg := i.cs, rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2))
 
 	title := flat(cs.OwnerName) + " → " + flat(cs.ClusterNamespace) + "/" + flat(cs.ClusterName)
 	var suffix string
@@ -280,10 +283,14 @@ func (i summaryItem) row(width int, current bool) string {
 	}
 
 	smText, smStyle := syncModeShort(cs.SyncMode)
+	feats := featureMatrixOn(bg, cs.FeatureSummaries)
+	if padW := max(8-cells(feats), 0); padW > 0 {
+		feats += bg.Render(strings.Repeat(" ", padW))
+	}
 	cols := []string{
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(cs.CreatedAt))),
 		on(bg, smStyle, pad(smText, 6)),
-		featureMatrixCompact(cs.FeatureSummaries),
+		feats,
 	}
 	return renderRowLine(width, left, title, boldStyle.Bold(current), suffix, cols, bg)
 }
@@ -348,11 +355,11 @@ func (i clusterItem) FilterValue() string {
 func (i clusterItem) row(width int, current bool) string {
 	c, bg := i.cluster, rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	modeBadge := badge("PUSH", cAccent)
+	modeBadge := fixedBadge("PUSH", 4, cAccent)
 	if c.PullMode {
-		modeBadge = badge("PULL", cDone)
+		modeBadge = fixedBadge("PULL", 4, cDone)
 	}
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ") + modeBadge + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + modeBadge + bg.Render(" ")
 
 	var suffix string
 	if i.topErr != "" {
@@ -371,9 +378,9 @@ func (i clusterItem) row(width int, current bool) string {
 		statusStr, stStyle = "NotReady", warnStyle
 	}
 
-	profStat := on(bg, mutedStyle, fmt.Sprintf("%d prof", i.summaryCount))
+	profStat := on(bg, mutedStyle, pad(fmt.Sprintf("%d prof", i.summaryCount), 9))
 	if i.failingCount > 0 {
-		profStat = on(bg, errStyle, fmt.Sprintf("%d/%d fail", i.failingCount, i.summaryCount))
+		profStat = on(bg, errStyle, pad(fmt.Sprintf("%d/%d fail", i.failingCount, i.summaryCount), 9))
 	}
 
 	cols := []string{
@@ -444,7 +451,7 @@ func (i promotionItem) FilterValue() string {
 func (i promotionItem) row(width int, current bool) string {
 	cp, bg := i.cp, rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2))
 
 	var suffix string
 	if i.awaitingApprove {
@@ -485,7 +492,7 @@ func (i promotionItem) row(width int, current bool) string {
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(cp.CreatedAt))),
 		on(bg, smStyle, pad(smText, 6)),
 		on(bg, mutedStyle, fmt.Sprintf("%d/%d stg", doneStages, len(cp.Stages))),
-		progressBar(curProv, curFail, curMatch, 6),
+		progressBarOn(bg, curProv, curFail, curMatch, 6),
 	}
 	return renderRowLine(width, left, flat(cp.Name), boldStyle.Bold(current), suffix, cols, bg)
 }
@@ -530,13 +537,16 @@ func (i reportItem) FilterValue() string {
 func (i reportItem) row(width int, current bool) string {
 	r, bg := i.report, rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ") + badge("DryRun", cDone) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("DryRun", 6, cDone) + bg.Render(" ")
 	title := flat(r.OwnerName) + " → " + flat(r.ClusterNamespace) + "/" + flat(r.ClusterName)
 	diffText := on(bg, okStyle, fmt.Sprintf("+%d", i.creates)) + bg.Render(" ") +
 		on(bg, warnStyle, fmt.Sprintf("~%d", i.updates)) + bg.Render(" ") +
 		on(bg, errStyle, fmt.Sprintf("-%d", i.deletes))
 	if i.conflicts+i.err > 0 {
 		diffText += bg.Render(" ") + on(bg, errStyle, fmt.Sprintf("!%d", i.conflicts+i.err))
+	}
+	if padW := max(11-cells(diffText), 0); padW > 0 {
+		diffText += bg.Render(strings.Repeat(" ", padW))
 	}
 	cols := []string{
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(r.CreatedAt))),
@@ -575,7 +585,7 @@ func (i classifierItem) FilterValue() string {
 func (i classifierItem) row(width int, current bool) string {
 	bg := rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ") + badge("Class", cAccent) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("Class", 6, cAccent) + bg.Render(" ")
 	suffix := on(bg, errStyle, flat(i.topErr))
 	if i.topErr == "" && len(i.cl.ClassifierLabels) > 0 {
 		var parts []string
@@ -587,7 +597,7 @@ func (i classifierItem) row(width int, current bool) string {
 	}
 	cols := []string{
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(i.cl.CreatedAt))),
-		on(bg, mutedStyle, fmt.Sprintf("%d match", len(i.cl.MatchingClusters))),
+		on(bg, mutedStyle, pad(fmt.Sprintf("%d match", len(i.cl.MatchingClusters)), 11)),
 	}
 	return renderRowLine(width, left, flat(i.cl.Name), boldStyle.Bold(current), suffix, cols, bg)
 }
@@ -616,7 +626,7 @@ func (i eventSourceItem) FilterValue() string         { return "EventSource " + 
 func (i eventSourceItem) row(width int, current bool) string {
 	bg := rowBG(current)
 	g, gStyle := healthGlyph(sveltos.HealthHealthy)
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ") + badge("Event", cOK) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("Event", 6, cOK) + bg.Render(" ")
 	var infoParts []string
 	if i.es.CollectResources {
 		infoParts = append(infoParts, "collect")
@@ -626,7 +636,7 @@ func (i eventSourceItem) row(width int, current bool) string {
 	}
 	cols := []string{
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(i.es.CreatedAt))),
-		on(bg, mutedStyle, fmt.Sprintf("%d sel", i.es.SelectorCount)),
+		on(bg, mutedStyle, pad(fmt.Sprintf("%d sel", i.es.SelectorCount), 11)),
 	}
 	return renderRowLine(width, left, flat(i.es.Name), boldStyle.Bold(current), on(bg, dimStyle, strings.Join(infoParts, " · ")), cols, bg)
 }
@@ -664,14 +674,14 @@ func (i healthCheckItem) FilterValue() string {
 func (i healthCheckItem) row(width int, current bool) string {
 	bg := rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, g+" ") + badge("Health", cWarn) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("Health", 6, cWarn) + bg.Render(" ")
 	suffix := on(bg, errStyle, flat(i.topError))
 	if i.topError == "" && i.hc.ClusterSelector != "" {
 		suffix = on(bg, dimStyle, flat(i.hc.ClusterSelector))
 	}
-	stat := on(bg, okStyle, fmt.Sprintf("%d/%d ok", max(i.total-i.failing, 0), i.total))
+	stat := on(bg, okStyle, pad(fmt.Sprintf("%d/%d ok", max(i.total-i.failing, 0), i.total), 11))
 	if i.failing > 0 {
-		stat = on(bg, errStyle, fmt.Sprintf("%d/%d fail", i.failing, i.total))
+		stat = on(bg, errStyle, pad(fmt.Sprintf("%d/%d fail", i.failing, i.total), 11))
 	}
 	cols := []string{
 		on(bg, dimStyle, fmt.Sprintf("%4s", age(i.hc.CreatedAt))),
@@ -1441,11 +1451,69 @@ func (l *listScreen) jumpFiltered(back bool) {
 }
 
 func (l *listScreen) rowAt(x, y int) (int, bool) {
+	y-- // subtract 1-line column header row
 	p := l.list.Paginator
 	if y < 0 || y >= p.ItemsOnPage(len(l.list.VisibleItems())) || x >= l.list.Width() {
 		return 0, false
 	}
 	return p.Page*p.PerPage + y, true
+}
+
+func (l *listScreen) columnHeader() string {
+	w := l.list.Width()
+	if w <= 0 {
+		return ""
+	}
+	digits := len(strconv.Itoa(max(len(l.list.VisibleItems()), 1)))
+	rowW := max(w-digits-1, 10)
+	numPad := strings.Repeat(" ", digits+1)
+	var leftPrefix, leftLabel string
+	var cols []string
+	switch l.kind {
+	case listProfiles:
+		leftPrefix = "    " + dimStyle.Render("KIND ")
+		leftLabel = "PROFILE / STATUS"
+		cols = []string{
+			dimStyle.Render(" AGE"),
+			dimStyle.Render("TIER    "),
+			dimStyle.Render("SYNC  "),
+			dimStyle.Render("ROLLOUT   "),
+		}
+	case listSummaries:
+		leftPrefix = "    "
+		leftLabel = "PROFILE → CLUSTER / ISSUE"
+		cols = []string{
+			dimStyle.Render(" AGE"),
+			dimStyle.Render("SYNC  "),
+			dimStyle.Render("FEATURES"),
+		}
+	case listClusters:
+		leftPrefix = "    " + dimStyle.Render("MODE   ")
+		leftLabel = "CLUSTER / STATUS"
+		cols = []string{
+			dimStyle.Render(" AGE"),
+			dimStyle.Render("VERSION "),
+			dimStyle.Render("PROFILES "),
+			dimStyle.Render("STATE   "),
+		}
+	case listPromotions:
+		leftPrefix = "    "
+		leftLabel = "PROMOTION / STAGE"
+		cols = []string{
+			dimStyle.Render(" AGE"),
+			dimStyle.Render("SYNC  "),
+			dimStyle.Render("STAGES "),
+			dimStyle.Render("ROLLOUT   "),
+		}
+	case listReports:
+		leftPrefix = "    " + dimStyle.Render("TYPE     ")
+		leftLabel = "RESOURCE / DETAIL"
+		cols = []string{
+			dimStyle.Render(" AGE"),
+			dimStyle.Render("SUMMARY    "),
+		}
+	}
+	return numPad + renderRowLine(rowW, leftPrefix, leftLabel, dimStyle, "", cols, lipgloss.NewStyle())
 }
 
 func (l *listScreen) modeBar() string {
@@ -1508,7 +1576,7 @@ func (l *listScreen) View() string {
 	case !l.env.loaded:
 		return mutedStyle.Render("Loading Sveltos resources…")
 	}
-	rows := l.list.View() + "\n" + l.modeBar()
+	rows := l.columnHeader() + "\n" + l.list.View() + "\n" + l.modeBar()
 	if l.peek.on {
 		return l.withPeek(rows)
 	}
@@ -1520,7 +1588,7 @@ func (l *listScreen) SetSize(width, height int) {
 		return
 	}
 	l.width, l.height, l.sizedPeek = width, height, l.peek.on
-	w, h := width, max(height-1, 0)
+	w, h := width, max(height-2, 0) // 1 line column header + 1 line mode bar
 	if l.peek.on {
 		w, h = l.sizePeek(width, height)
 	}

@@ -113,6 +113,14 @@ func badge(text string, c color.Color) string {
 	return lipgloss.NewStyle().Bold(true).Foreground(cOn).Background(c).Padding(0, 1).Render(text)
 }
 
+// fixedBadge renders a badge padded to a fixed inner width so list columns align vertically.
+func fixedBadge(text string, innerW int, c color.Color) string {
+	padTotal := max(innerW-cells(text), 0)
+	left := padTotal / 2
+	right := padTotal - left
+	return badge(strings.Repeat(" ", left)+text+strings.Repeat(" ", right), c)
+}
+
 func pill(text string, c color.Color) string {
 	return lipgloss.NewStyle().Foreground(c).Render(text)
 }
@@ -211,8 +219,13 @@ func syncModeShort(sm sveltos.SyncMode) (string, lipgloss.Style) {
 
 // progressBar renders a compact rollout bar like "████░░ 2/3".
 func progressBar(done, failed, total, width int) string {
+	return progressBarOn(lipgloss.NewStyle(), done, failed, total, width)
+}
+
+// progressBarOn renders a compact rollout bar preserving row background bg (no dark holes on selected rows).
+func progressBarOn(bg lipgloss.Style, done, failed, total, width int) string {
 	if total <= 0 {
-		return dimStyle.Render("0/0")
+		return on(bg, dimStyle, pad("0/0", width+4))
 	}
 	if width < 4 {
 		width = 6
@@ -226,10 +239,10 @@ func progressBar(done, failed, total, width int) string {
 		okCells = max(width-errCells, 0)
 	}
 	rest := max(width-okCells-errCells, 0)
-	bar := okStyle.Render(strings.Repeat("█", okCells)) +
-		errStyle.Render(strings.Repeat("█", errCells)) +
-		dimStyle.Render(strings.Repeat("░", rest))
-	return fmt.Sprintf("%s %d/%d", bar, done, total)
+	bar := on(bg, okStyle, strings.Repeat("█", okCells)) +
+		on(bg, errStyle, strings.Repeat("█", errCells)) +
+		on(bg, dimStyle, strings.Repeat("░", rest))
+	return bar + on(bg, mutedStyle, fmt.Sprintf(" %d/%d", done, total))
 }
 
 func age(t time.Time) string {
@@ -419,7 +432,24 @@ func wrapText(s string, maxW int) []string {
 	return out
 }
 
-// renderDiagnosticsBanner renders a prominent red/amber diagnostic box when issues exist.
+// renderCard renders a rounded header card aligned to width with consistent horizontal padding
+// (matching renderDiagnosticsBanner) and per-line truncation so borders never wrap or break.
+func renderCard(borderColor color.Color, width int, lines []string) string {
+	boxW := max(width, 24)
+	innerW := max(boxW-4, 18) // 2 border cols + 2 horizontal padding cols
+	clipped := make([]string, len(lines))
+	for i, l := range lines {
+		clipped[i] = ansi.Truncate(l, innerW, "…")
+	}
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(borderColor).
+		Padding(0, 1).
+		Width(boxW).
+		Render(strings.Join(clipped, "\n"))
+}
+
+// renderDiagnosticsBanner renders a prominent red/amber diagnostic box aligned to width.
 func renderDiagnosticsBanner(diags []sveltos.Diagnostic, width int) string {
 	if len(diags) == 0 {
 		return ""
@@ -431,7 +461,8 @@ func renderDiagnosticsBanner(diags []sveltos.Diagnostic, width int) string {
 			break
 		}
 	}
-	innerW := max(width-4, 20)
+	boxW := max(width, 24)
+	innerW := max(boxW-4, 18) // 2 border cols + 2 horizontal padding cols
 	var lines []string
 	title := warnStyle.Bold(true).Render("▲ Attention Required")
 	box := warnBoxStyle
@@ -453,12 +484,12 @@ func renderDiagnosticsBanner(diags []sveltos.Diagnostic, width int) string {
 		head := fmt.Sprintf("%s %s · %s", tag, boldStyle.Render(flat(d.Source)), flat(d.Summary))
 		lines = append(lines, ansi.Truncate(head, innerW, "…"))
 		if d.Detail != "" && d.Detail != d.Summary {
-			for _, wl := range wrapText(d.Detail, innerW-5) {
+			for _, wl := range wrapText(d.Detail, max(innerW-5, 12)) {
 				lines = append(lines, "     "+mutedStyle.Render(wl))
 			}
 		}
 	}
-	return box.Width(max(width, 24)).Render(strings.Join(lines, "\n"))
+	return box.Width(boxW).Render(strings.Join(lines, "\n"))
 }
 
 // colorizeYAML adds clean syntax highlighting to YAML text for the pager.

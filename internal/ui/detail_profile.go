@@ -8,7 +8,6 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nilpntr/svtui/internal/sveltos"
@@ -134,8 +133,9 @@ func (d *profileDetail) refreshDAG() {
 	}
 	nodes, edges := buildProfileDAG(d.env, d.profile)
 	if d.dag == nil {
-		d.dag = newDagView(d.Title()+" · Workflow DAG", nodes, edges)
+		d.dag = newDagView("Workflow DAG · "+flat(d.profile.Name), nodes, edges)
 	} else {
+		d.dag.title = "Workflow DAG · " + flat(d.profile.Name)
 		d.dag.setData(nodes, edges)
 	}
 	if d.width > 0 && d.height > 0 {
@@ -346,10 +346,10 @@ func (d *profileDetail) modeBar(width int) string {
 		if active {
 			return badge(label, cAccent)
 		}
-		return on(barStyle, mutedStyle, " "+label+" ")
+		return barStyle.Padding(0, 1).Render(label)
 	}
-	left := tab("1 Overview", d.mode == profModeOverview) + barStyle.Render(" ") +
-		tab("f Workflow DAG", d.mode == profModeDAG) + barStyle.Render(" ") +
+	left := tab("1 Overview", d.mode == profModeOverview) + " " +
+		tab("f Workflow DAG", d.mode == profModeDAG) + " " +
 		tab("Y Raw YAML", d.mode == profModeYAML)
 
 	var rightParts []string
@@ -360,21 +360,21 @@ func (d *profileDetail) modeBar(width int) string {
 		if lvl == sveltos.HealthFailed {
 			lbl = "s failing summary"
 		}
-		rightParts = append(rightParts, on(barStyle, infoStyle, lbl))
+		rightParts = append(rightParts, infoStyle.Render(lbl))
 	}
 	if d.found {
 		if d.profile.Paused {
-			rightParts = append(rightParts, on(barStyle, purpleStyle, "P resume"))
+			rightParts = append(rightParts, purpleStyle.Render("P resume"))
 		} else {
-			rightParts = append(rightParts, on(barStyle, mutedStyle, "P pause"))
+			rightParts = append(rightParts, mutedStyle.Render("P pause"))
 		}
-		rightParts = append(rightParts, on(barStyle, mutedStyle, "r redeploy"))
+		rightParts = append(rightParts, mutedStyle.Render("r redeploy"))
 	}
-	right := barStyle.Render(" ") + strings.Join(rightParts, barStyle.Render(" · "))
-	if lipgloss.Width(left)+lipgloss.Width(right) > width {
-		return fill(left, width)
+	right := strings.Join(rightParts, dimStyle.Render(" · "))
+	if cells(left)+cells(right)+2 > width {
+		return ansi.Truncate(left, width, "…")
 	}
-	return fill(left, width-lipgloss.Width(right)) + right
+	return spread(left, right, width)
 }
 
 func (d *profileDetail) Keys() []key.Binding {
@@ -695,7 +695,8 @@ func (d *profileDetail) renderOverview(pg *page, w int) {
 }
 
 func (d *profileDetail) renderHeaderCard(p sveltos.Profile, r sveltos.ProfileRollup, w int) string {
-	innerW := max(w-6, 30)
+	boxW := max(w, 24)
+	innerW := max(boxW-4, 20)
 	kindColor := cAccent
 	if p.Kind == "Profile" {
 		kindColor = cDone
@@ -703,7 +704,11 @@ func (d *profileDetail) renderHeaderCard(p sveltos.Profile, r sveltos.ProfileRol
 	hg, hStyle := healthGlyph(r.Health)
 	smText, smStyle := syncModeShort(p.SyncMode)
 
-	topLeft := badge(flat(p.Kind), kindColor) + " " + boldStyle.Render(d.Title())
+	shortName := flat(p.Name)
+	if !p.IsClusterScoped() && p.Namespace != "" {
+		shortName = flat(p.Namespace) + "/" + shortName
+	}
+	topLeft := badge(flat(p.Kind), kindColor) + " " + boldStyle.Render(shortName)
 	topRight := hStyle.Bold(true).Render(hg+" "+r.Health.String()) + "  " +
 		smStyle.Render(smText) + "  " +
 		dimStyle.Render(fmt.Sprintf("tier:%d", p.Tier)) + "  " +
@@ -795,10 +800,7 @@ func (d *profileDetail) renderHeaderCard(p sveltos.Profile, r sveltos.ProfileRol
 		lines = append(lines, badge("PAUSED", cDone)+" "+purpleStyle.Render(reason))
 	}
 
-	for i := range lines {
-		lines[i] = ansi.Truncate(lines[i], innerW, "…")
-	}
-	return boxStyle.BorderForeground(healthColor(r.Health)).Width(max(w, 24)).Render(strings.Join(lines, "\n"))
+	return renderCard(healthColor(r.Health), w, lines)
 }
 
 func (d *profileDetail) renderDependencyLine(kind, ns, depName string, required bool) string {

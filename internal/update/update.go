@@ -99,9 +99,9 @@ func New(version, argv0 string) *Client {
 	current := CurrentVersion(version)
 	if os.Getenv("SVTUI_NO_UPDATE_CHECK") != "" ||
 		!semver.IsValid(current) ||
+		semver.Prerelease(current) != "" ||
 		strings.Contains(current, "dirty") ||
-		strings.Contains(current, "SNAPSHOT") ||
-		strings.Contains(current, "-dev") {
+		strings.Contains(current, "SNAPSHOT") {
 		return nil
 	}
 	token := os.Getenv("GITHUB_TOKEN")

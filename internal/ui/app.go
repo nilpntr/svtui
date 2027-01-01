@@ -30,6 +30,7 @@ type Options struct {
 	PollInterval time.Duration
 	Namespace    string // "" means all namespaces
 	ReadOnly     bool
+	MouseCapture bool // false by default so native terminal drag-select & copy works immediately
 	Status       string
 }
 
@@ -176,12 +177,14 @@ func requestConfirm(prompt string, run func(ctx context.Context) (string, error)
 var copyText = clipboard.WriteAll
 
 func yankText(label, content string) tea.Cmd {
-	return func() tea.Msg {
+	osc := tea.SetClipboard(content)
+	local := func() tea.Msg {
 		if err := copyText(content); err != nil {
-			return statusMsg{text: "clipboard: " + err.Error(), err: true}
+			return statusMsg{text: "Copied " + label + " (terminal clipboard)"}
 		}
 		return statusMsg{text: "Copied " + label}
 	}
+	return tea.Batch(osc, local)
 }
 
 func quiet(cmd tea.Cmd) tea.Cmd {
@@ -240,17 +243,18 @@ func from(s screen, cmd tea.Cmd) tea.Cmd {
 }
 
 var (
-	keyBack       = key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "back"))
-	keyQuit       = key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit"))
-	keyHelp       = key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help"))
-	keyModeToggle = key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "watch/pull"))
-	keyNSPick     = key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "namespace"))
-	keyCtxPick    = key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "context"))
-	keyClusterFlt = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "cluster"))
-	keyErrorsOnly = key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "errors only"))
-	keyRefreshNow = key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh"))
-	keyRunCmd     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run"))
-	keyCancel     = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))
+	keyBack        = key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "back"))
+	keyQuit        = key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit"))
+	keyHelp        = key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help"))
+	keyModeToggle  = key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "watch/pull"))
+	keyNSPick      = key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "namespace"))
+	keyCtxPick     = key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "context"))
+	keyClusterFlt  = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "cluster"))
+	keyErrorsOnly  = key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "errors only"))
+	keyRefreshNow  = key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh"))
+	keyMouseToggle = key.NewBinding(key.WithKeys("v"), key.WithHelp("v", "mouse/select"))
+	keyRunCmd      = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run"))
+	keyCancel      = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))
 )
 
 var vimMoves = []key.Binding{
@@ -285,6 +289,7 @@ type App struct {
 	picker        *pickerOverlay
 	confirm       *confirmState
 	interrupt     bool
+	mouseCapture  bool
 	wheel         int
 	wheeling      bool
 	frameWaiting  bool
@@ -324,10 +329,11 @@ func New(opts Options) *App {
 		namespace:    opts.Namespace,
 	}
 	a := &App{
-		env:    e,
-		stack:  []screen{newHome(e)},
-		help:   help.New(),
-		status: statusMsg{text: opts.Status},
+		env:          e,
+		stack:        []screen{newHome(e)},
+		help:         help.New(),
+		status:       statusMsg{text: opts.Status},
+		mouseCapture: opts.MouseCapture,
 	}
 	a.help.Styles = help.Styles{
 		Ellipsis:       dimStyle,
@@ -838,6 +844,12 @@ func (a *App) vim(msg tea.KeyPressMsg) tea.Cmd {
 		return func() tea.Msg { return toggleErrorsMsg{} }
 	case "R":
 		return func() tea.Msg { return forceRefreshMsg{} }
+	case "v":
+		a.mouseCapture = !a.mouseCapture
+		if a.mouseCapture {
+			return info("Mouse click mode ON (press v to switch back to drag-to-select text)")
+		}
+		return info("Text select mode ON: drag mouse to highlight & copy text (press v for mouse click)")
 	case "0":
 		if a.env.namespace != "" {
 			return func() tea.Msg { return setNamespaceMsg{ns: ""} }
@@ -970,6 +982,12 @@ func (a *App) runCommand(c string) tea.Cmd {
 		return func() tea.Msg { return toggleErrorsMsg{} }
 	case "refresh", "r":
 		return func() tea.Msg { return forceRefreshMsg{} }
+	case "mouse":
+		a.mouseCapture = !a.mouseCapture
+		if a.mouseCapture {
+			return info("Mouse click mode ON (press v or :mouse to return to text select)")
+		}
+		return info("Text select mode ON: drag mouse to highlight & copy text")
 	case "update":
 		return a.installUpdate()
 	}
@@ -1047,6 +1065,9 @@ func (a *App) header() string {
 	if a.env.errorsOnly {
 		scope += barStyle.Render(" ") + badge("ERRORS", cCrit)
 	}
+	if a.mouseCapture {
+		scope += barStyle.Render(" ") + badge("MOUSE", cInk3)
+	}
 
 	modeBadge := a.syncBadge()
 	statusRight := a.top().Status()
@@ -1058,10 +1079,16 @@ func (a *App) header() string {
 	title := clean(a.top().Title())
 	left := logo + scope + barStyle.Render(" · "+crumb) + on(barStyle, boldStyle, title)
 	if a.width > 0 && cells(left)+cells(right) > a.width {
-		// Drop breadcrumb/scope gradually on narrow terminals.
-		left = logo + barStyle.Render(" ") + on(barStyle, boldStyle, title)
-		if cells(left)+cells(right) > a.width {
-			right = modeBadge
+		// Keep ctx and ns visible by truncating the screen title first, so spatial context stays clear.
+		prefix := logo + scope + barStyle.Render(" · ")
+		availTitle := a.width - cells(prefix) - cells(right)
+		if availTitle >= 12 {
+			left = prefix + on(barStyle, boldStyle, ansi.Truncate(title, availTitle, "…"))
+		} else {
+			left = logo + barStyle.Render(" ") + on(barStyle, boldStyle, ansi.Truncate(title, max(a.width-cells(logo)-cells(modeBadge)-2, 8), "…"))
+			if cells(left)+cells(right) > a.width {
+				right = modeBadge
+			}
 		}
 	}
 	bar := fill(left, a.width-cells(right)) + right
@@ -1076,32 +1103,63 @@ func (a *App) helpBox(height int) string {
 	if len(a.stack) == 1 {
 		back = keyQuit
 	}
-	global := []key.Binding{back, keyModeToggle, keyNSPick, keyCtxPick, keyClusterFlt, keyErrorsOnly, keyRefreshNow}
+	formatBinding := func(k key.Binding) (string, bool) {
+		h := k.Help()
+		if h.Key == "" || (len(k.Keys()) > 0 && !k.Enabled()) {
+			return "", false
+		}
+		return accentStyle.Render(pad(h.Key, 12)) + " " + mutedStyle.Render(h.Desc), true
+	}
+
+	section := func(heading string, bindings []key.Binding) []string {
+		var rows []string
+		for _, k := range bindings {
+			if line, ok := formatBinding(k); ok {
+				rows = append(rows, line)
+			}
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		return append([]string{boldStyle.Render(heading)}, rows...)
+	}
+
+	switching := []key.Binding{keyNSPick, keyCtxPick, keyClusterFlt, keyErrorsOnly, keyModeToggle, keyMouseToggle, keyRefreshNow}
 	if a.updater != nil {
-		global = append(global, keyUpdate)
+		switching = append(switching, keyUpdate)
 	}
-	var items []string
-	for _, k := range slices.Concat(global, a.top().Help(), vimMoves) {
-		if h := k.Help(); h.Key != "" && (len(k.Keys()) == 0 || k.Enabled()) {
-			items = append(items, accentStyle.Render(pad(h.Key, 12))+" "+mutedStyle.Render(h.Desc))
-		}
+	switching = append(switching, back)
+
+	leftCol := slices.Concat(
+		section("Switching & Sync", switching),
+		[]string{""},
+		section("Vim Navigation", vimMoves),
+	)
+	rightCol := section("Current Screen ("+clean(a.top().Title())+")", a.top().Help())
+
+	maxRows := max(height-boxStyle.GetVerticalFrameSize()-3, 4)
+	if len(leftCol) > maxRows {
+		leftCol = leftCol[:maxRows]
 	}
-	rows := max(min(height-boxStyle.GetVerticalFrameSize()-2, (len(items)+1)/2), 1)
-	n := (len(items) + rows - 1) / rows
-	width := max((a.width-boxStyle.GetHorizontalFrameSize()-3*(n-1))/n, 1)
-	var cols []string
-	for i := 0; i < len(items); i += rows {
-		col := slices.Clone(items[i:min(i+rows, len(items))])
-		for j := range col {
-			col[j] = ansi.Truncate(col[j], width, "…")
-		}
-		if i > 0 {
-			cols = append(cols, "   ")
-		}
-		cols = append(cols, strings.Join(col, "\n"))
+	if len(rightCol) > maxRows {
+		rightCol = rightCol[:maxRows]
 	}
-	body := lipgloss.JoinHorizontal(lipgloss.Top, cols...)
-	title := spread(accentStyle.Render("svtui Keys"), dimStyle.Render("Press any key to close"), lipgloss.Width(body))
+	colW := max((a.width-boxStyle.GetHorizontalFrameSize()-5)/2, 24)
+	trim := func(lines []string) string {
+		out := make([]string, len(lines))
+		for i, l := range lines {
+			out[i] = ansi.Truncate(l, colW, "…")
+		}
+		return strings.Join(out, "\n")
+	}
+
+	var body string
+	if len(rightCol) > 0 && a.width >= 68 {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, trim(leftCol), "    ", trim(rightCol))
+	} else {
+		body = trim(slices.Concat(leftCol, []string{""}, rightCol))
+	}
+	title := spread(accentStyle.Render("svtui Keys"), dimStyle.Render("Press any key to close"), max(lipgloss.Width(body), 38))
 	return boxStyle.Render(title + "\n\n" + body)
 }
 
@@ -1187,8 +1245,12 @@ func (a *App) View() tea.View {
 	lines = append(lines, strings.Split(footer, "\n")...)
 	v := tea.NewView(a.framed(lines))
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
-	v.WindowTitle = "svtui — Sveltos TUI"
+	if a.mouseCapture {
+		v.MouseMode = tea.MouseModeCellMotion
+	} else {
+		v.MouseMode = tea.MouseModeNone
+	}
+	v.WindowTitle = "svtui · Sveltos TUI"
 	a.view = v
 	return v
 }

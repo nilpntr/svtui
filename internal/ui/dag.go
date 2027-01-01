@@ -16,8 +16,8 @@ import (
 
 const (
 	dagRow    = 4  // 3-row box plus 1 blank row below
-	dagName   = 28 // max display cells for node name
-	dagSub    = 18 // max display cells for node sublabel
+	dagName   = 22 // max display cells for node name
+	dagSub    = 14 // max display cells for node sublabel
 	dagSpark  = 6  // cells between animated sparks on active edges
 	dagReveal = 8  // frames for left-to-right reveal animation
 	dagTracks = 6  // exact track crossing minimization threshold
@@ -1027,6 +1027,11 @@ func (d *dagView) handleKey(msg tea.KeyPressMsg, count int) (tea.Cmd, bool) {
 			return push(n.Open()), true
 		}
 		return nil, true
+	case "y":
+		if n, ok := d.selectedNode(); ok {
+			return yankText("node "+flat(n.Name), flat(n.Name)), true
+		}
+		return nil, true
 	}
 	return nil, false
 }
@@ -1060,14 +1065,44 @@ func (d *dagView) View() string {
 		return ""
 	}
 	title := paneTitle(flat(d.title), true)
-	legend := on(barStyle, okStyle, "✓") + barStyle.Render(" ok ") +
+	var scrollHints []string
+	if d.g != nil {
+		gRows := d.graphRows()
+		if d.x > 0 {
+			scrollHints = append(scrollHints, "◀ H")
+		}
+		if d.x+d.width < d.g.w {
+			scrollHints = append(scrollHints, "L ▶")
+		}
+		if d.y > 0 {
+			scrollHints = append(scrollHints, "▲ K")
+		}
+		if d.y+gRows < d.g.h {
+			scrollHints = append(scrollHints, "J ▼")
+		}
+	}
+	panTag := ""
+	panOnly := ""
+	if len(scrollHints) > 0 {
+		panOnly = on(barStyle, accentStyle, "pan "+strings.Join(scrollHints, " ")) + barStyle.Render(" ")
+		panTag = on(barStyle, accentStyle, "pan "+strings.Join(scrollHints, " ")) + barStyle.Render(" · ")
+	}
+	legend := panTag +
+		on(barStyle, okStyle, "✓") + barStyle.Render(" ok ") +
 		on(barStyle, warnStyle, "●") + barStyle.Render(" active ") +
 		on(barStyle, errStyle, "✗") + barStyle.Render(" fail ") +
 		on(barStyle, purpleStyle, "⏸") + barStyle.Render(" paused ")
 	header := title
-	if lipgloss.Width(title)+lipgloss.Width(legend)+1 <= d.width {
-		header = fill(title, d.width-lipgloss.Width(legend)) + legend
-	} else {
+	switch {
+	case cells(title)+cells(legend)+1 <= d.width:
+		header = fill(title, d.width-cells(legend)) + legend
+	case d.width-cells(legend)-1 >= 14:
+		trimmed := ansi.Truncate(title, d.width-cells(legend)-1, "…")
+		header = fill(trimmed, d.width-cells(legend)) + legend
+	case panOnly != "" && d.width-cells(panOnly)-1 >= 10:
+		trimmed := ansi.Truncate(title, d.width-cells(panOnly)-1, "…")
+		header = fill(trimmed, d.width-cells(panOnly)) + panOnly
+	default:
 		header = fill(ansi.Truncate(title, d.width, "…"), d.width)
 	}
 
@@ -1107,21 +1142,20 @@ func (d *dagView) detailStrip() string {
 	if n.Sublabel != "" {
 		left += barStyle.Render(" · ") + on(barStyle, mutedStyle, flat(n.Sublabel))
 	}
-	left += barStyle.Render(" · ") + on(barStyle, dimStyle, "id:"+flat(n.ID))
 
 	right := ""
 	if d.g != nil {
 		inC, outC := d.g.inCnt[n.ID], d.g.outCnt[n.ID]
-		right = barStyle.Render(fmt.Sprintf(" in:%d out:%d ", inC, outC))
+		right = barStyle.Render(fmt.Sprintf(" %d in · %d out ", inC, outC))
 	}
 	if n.Open != nil {
 		right += on(barStyle, accentStyle, "[enter: open] ")
 	}
-	if lipgloss.Width(left)+lipgloss.Width(right) > d.width {
-		avail := max(d.width-lipgloss.Width(right), 0)
+	if cells(left)+cells(right) > d.width {
+		avail := max(d.width-cells(right), 0)
 		left = ansi.Truncate(left, avail, "…")
 	}
-	return fill(left, d.width-lipgloss.Width(right)) + right
+	return fill(left, d.width-cells(right)) + right
 }
 
 // ---------------------------------------------------------------------------

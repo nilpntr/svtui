@@ -7,7 +7,6 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nilpntr/svtui/internal/sveltos"
@@ -127,8 +126,9 @@ func (d *summaryDetail) refreshDAG() {
 	}
 	nodes, edges := buildSummaryDAG(d.env, d.summary)
 	if d.dag == nil {
-		d.dag = newDagView(d.Title()+" · Reconciliation Pipeline", nodes, edges)
+		d.dag = newDagView("Pipeline DAG · "+flat(d.summary.Name), nodes, edges)
 	} else {
+		d.dag.title = "Pipeline DAG · " + flat(d.summary.Name)
 		d.dag.setData(nodes, edges)
 	}
 	if d.width > 0 && d.height > 0 {
@@ -329,26 +329,26 @@ func (d *summaryDetail) modeBar(width int) string {
 		if active {
 			return badge(label, cAccent)
 		}
-		return on(barStyle, mutedStyle, " "+label+" ")
+		return barStyle.Padding(0, 1).Render(label)
 	}
-	left := tab("1 Overview", d.mode == sumModeOverview) + barStyle.Render(" ") +
-		tab("f Pipeline DAG", d.mode == sumModeDAG) + barStyle.Render(" ") +
+	left := tab("1 Overview", d.mode == sumModeOverview) + " " +
+		tab("f Pipeline DAG", d.mode == sumModeDAG) + " " +
 		tab("Y Raw YAML", d.mode == sumModeYAML)
 
 	var rightParts []string
 	if d.found {
-		rightParts = append(rightParts, on(barStyle, infoStyle, "p profile"))
-		rightParts = append(rightParts, on(barStyle, infoStyle, "o cluster"))
+		rightParts = append(rightParts, infoStyle.Render("p profile"))
+		rightParts = append(rightParts, infoStyle.Render("o cluster"))
 		if d.report != nil {
-			rightParts = append(rightParts, on(barStyle, purpleStyle, "d report"))
+			rightParts = append(rightParts, purpleStyle.Render("d report"))
 		}
-		rightParts = append(rightParts, on(barStyle, mutedStyle, "r redeploy"))
+		rightParts = append(rightParts, mutedStyle.Render("r redeploy"))
 	}
-	right := barStyle.Render(" ") + strings.Join(rightParts, barStyle.Render(" · "))
-	if lipgloss.Width(left)+lipgloss.Width(right) > width {
-		return fill(left, width)
+	right := strings.Join(rightParts, dimStyle.Render(" · "))
+	if cells(left)+cells(right)+2 > width {
+		return ansi.Truncate(left, width, "…")
 	}
-	return fill(left, width-lipgloss.Width(right)) + right
+	return spread(left, right, width)
 }
 
 func (d *summaryDetail) Keys() []key.Binding {
@@ -656,7 +656,7 @@ func (d *summaryDetail) renderOverview(pg *page, w int) {
 					mutedStyle.Render(resName),
 				)
 				if it.Detail != "" {
-					line += "  " + dimStyle.Render("— "+flat(it.Detail))
+					line += "  " + dimStyle.Render("· "+flat(it.Detail))
 				}
 				pg.add(line)
 			}
@@ -676,7 +676,8 @@ func (d *summaryDetail) renderOverview(pg *page, w int) {
 }
 
 func (d *summaryDetail) renderHeaderCard(cs sveltos.ClusterSummary, w int) string {
-	innerW := max(w-6, 30)
+	boxW := max(w, 24)
+	innerW := max(boxW-4, 20)
 	hg, hStyle := healthGlyph(d.health)
 	smText, smStyle := syncModeShort(cs.SyncMode)
 
@@ -728,10 +729,7 @@ func (d *summaryDetail) renderHeaderCard(cs sveltos.ClusterSummary, w int) strin
 		lines = append(lines, badge("PAUSED", cDone)+" "+purpleStyle.Render(reason))
 	}
 
-	for i := range lines {
-		lines[i] = ansi.Truncate(lines[i], innerW, "…")
-	}
-	return boxStyle.BorderForeground(healthColor(d.health)).Width(max(w, 24)).Render(strings.Join(lines, "\n"))
+	return renderCard(healthColor(d.health), w, lines)
 }
 
 func (d *summaryDetail) renderDeployedSection(pg *page, cs sveltos.ClusterSummary, w int) {

@@ -607,3 +607,85 @@ func TestAutoUpdatePromptAndInstall(t *testing.T) {
 		t.Fatalf("expected RestartPath /usr/local/bin/svtui, got %q", app.RestartPath())
 	}
 }
+
+func TestNoLineOverflowAndSelectCopyMode(t *testing.T) {
+	snap := sveltos.DemoSnapshot("mgmt-eu", sveltos.ModeWatch)
+	fc := newFakeClient(snap)
+	d := startApp(t, Options{IsDark: true, Mode: sveltos.ModeWatch}, fc)
+
+	// Default mode allows native terminal text drag-select & copy.
+	if got := d.app.View().MouseMode; got != tea.MouseModeNone {
+		t.Fatalf("expected default MouseModeNone for drag-to-select text, got %v", got)
+	}
+	d.press("v")
+	if got := d.app.View().MouseMode; got != tea.MouseModeCellMotion {
+		t.Fatalf("expected MouseModeCellMotion after pressing v, got %v", got)
+	}
+	d.press("v")
+	if got := d.app.View().MouseMode; got != tea.MouseModeNone {
+		t.Fatalf("expected MouseModeNone after pressing v again, got %v", got)
+	}
+	d.press(":")
+	d.press("mouse")
+	d.press("enter")
+	if got := d.app.View().MouseMode; got != tea.MouseModeCellMotion {
+		t.Fatalf("expected MouseModeCellMotion after :mouse, got %v", got)
+	}
+	d.press("v")
+
+	for _, sz := range [][2]int{{160, 48}, {96, 30}} {
+		w, h := sz[0], sz[1]
+		d.step(tea.WindowSizeMsg{Width: w, Height: h})
+		check := func(name string) {
+			t.Helper()
+			content := d.app.View().Content
+			lines := strings.Split(content, "\n")
+			if len(lines) > h {
+				t.Fatalf("[%dx%d] %s: rendered %d lines, exceeds terminal height %d", w, h, name, len(lines), h)
+			}
+			for i, line := range lines {
+				if lw := ansi.StringWidth(line); lw > w {
+					t.Fatalf("[%dx%d] %s: line %d width %d exceeds %d: %q", w, h, name, i+1, lw, w, ansi.Strip(line))
+				}
+			}
+		}
+		check("profiles")
+		d.press("d")
+		check("profiles-peek")
+		d.press("d")
+		d.press("enter")
+		check("profile-detail")
+		d.press("f")
+		check("profile-dag")
+		d.press("f")
+		d.press("s")
+		check("summary-detail")
+		d.press("f")
+		check("summary-dag")
+		d.press("q")
+		d.press("q")
+		d.press("2gt")
+		check("summaries")
+		d.press("3gt")
+		check("clusters")
+		d.press("enter")
+		check("cluster-detail")
+		d.press("q")
+		d.press("4gt")
+		check("promotions")
+		d.press("enter")
+		check("promotion-detail")
+		d.press("q")
+		d.press("5gt")
+		check("topology")
+		d.press("6gt")
+		check("reports")
+		d.press("N")
+		check("ns-picker")
+		d.press("esc")
+		d.press("?")
+		check("help")
+		d.press("esc")
+		d.press("1gt")
+	}
+}

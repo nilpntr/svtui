@@ -42,6 +42,7 @@ Flags:
   -A, --all-namespaces    Show resources across all namespaces (default)
   --mode MODE             Sync mode: watch (default) or pull
   --interval DUR          Polling interval in pull mode (default: 5s)
+  --mouse                 Enable mouse click/wheel capture on startup (default: off so drag-select works)
   --read-only             Disable redeploy, pause, and promotion approval actions
   --demo                  Launch with an interactive offline demo Sveltos fleet
   --version               Print version and exit
@@ -77,6 +78,7 @@ func run(args []string) error {
 		allNamespaces bool
 		modeStr       string
 		interval      time.Duration
+		mouseCapture  bool
 		readOnly      bool
 		demo          bool
 		showVersion   bool
@@ -89,6 +91,7 @@ func run(args []string) error {
 	fs.BoolVar(&allNamespaces, "A", false, "all namespaces (shorthand)")
 	fs.StringVar(&modeStr, "mode", "watch", "sync mode: watch or pull")
 	fs.DurationVar(&interval, "interval", 5*time.Second, "poll interval in pull mode")
+	fs.BoolVar(&mouseCapture, "mouse", false, "enable mouse click/wheel capture on startup")
 	fs.BoolVar(&readOnly, "read-only", false, "disable write mutations")
 	fs.BoolVar(&demo, "demo", false, "run with offline demo fleet")
 	fs.BoolVar(&showVersion, "version", false, "print version")
@@ -147,6 +150,7 @@ func run(args []string) error {
 		PollInterval: interval,
 		Namespace:    namespace,
 		ReadOnly:     readOnly,
+		MouseCapture: mouseCapture,
 		Status:       status,
 	})
 	if u := update.New(version, os.Args[0]); u != nil {

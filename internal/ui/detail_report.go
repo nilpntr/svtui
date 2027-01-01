@@ -246,7 +246,7 @@ func (d *reportDetail) rebuild() {
 	} else if creates+updates+deletes > 0 {
 		borderColor = cWarn
 	}
-	pg.add(boxStyle.BorderForeground(borderColor).Width(max(w, 24)).Render(strings.Join(cardLines, "\n")))
+	pg.add(renderCard(borderColor, w, cardLines))
 
 	// Helm Release Reports
 	pg.section(fmt.Sprintf("Helm Release Reports (%d)", len(r.ReleaseReports)), w)
@@ -569,15 +569,15 @@ func (d *extraDetail) rebuildClassifier(pg *page, w int) {
 	}
 	cl := *found
 
-	card := strings.Join([]string{
+	cardLines := []string{
 		badge("CLASSIFIER", cAccent) + " " + boldStyle.Render(flat(cl.Name)) + "  " + dimStyle.Render("created "+ago(cl.CreatedAt)),
 		fmt.Sprintf("%s %s   %s %s   %s %s",
 			dimStyle.Render("Applied Labels:"), boldStyle.Render(fmt.Sprintf("%d", len(cl.ClassifierLabels))),
 			dimStyle.Render("K8s Constraints:"), boldStyle.Render(fmt.Sprintf("%d", len(cl.K8sConstraints))),
 			dimStyle.Render("Matched Clusters:"), okStyle.Render(fmt.Sprintf("%d", len(cl.MatchingClusters))),
 		),
-	}, "\n")
-	pg.add(boxStyle.Width(max(w, 24)).Render(card))
+	}
+	pg.add(renderCard(cAccent, w, cardLines))
 
 	pg.section("Classifier Labels", w)
 	renderSortedKVTable(pg, "Labels Applied to Matched Clusters", cl.ClassifierLabels, w)
@@ -644,7 +644,7 @@ func (d *extraDetail) rebuildEventSource(pg *page, w int) {
 		luaStr = accentStyle.Render("yes")
 	}
 
-	card := strings.Join([]string{
+	cardLines := []string{
 		badge("EVENTSOURCE", cAccent) + " " + boldStyle.Render(flat(es.Name)) + "  " + dimStyle.Render("created "+ago(es.CreatedAt)),
 		fmt.Sprintf("%s %s   %s %s   %s %s   %s %s",
 			dimStyle.Render("CollectResources:"), collectStr,
@@ -652,8 +652,8 @@ func (d *extraDetail) rebuildEventSource(pg *page, w int) {
 			dimStyle.Render("AggregatedLua:"), luaStr,
 			dimStyle.Render("MessagingCriteria:"), boldStyle.Render(fmt.Sprintf("%d", es.MessagingCriteria)),
 		),
-	}, "\n")
-	pg.add(boxStyle.Width(max(w, 24)).Render(card))
+	}
+	pg.add(renderCard(cAccent, w, cardLines))
 
 	pg.section("Specification Overview", w)
 	pg.add("  " + infoStyle.Render(pad("CollectResources", 22)) + " " + collectStr)
@@ -714,15 +714,15 @@ func (d *extraDetail) rebuildHealthCheck(pg *page, w int) {
 		notifStr = strings.Join(parts, ", ")
 	}
 
-	card := strings.Join([]string{
+	cardLines := []string{
 		badge("HEALTHCHECK", cAccent) + " " + boldStyle.Render(flat(hc.Name)) + " " + badge(glyph+" "+lvl.String(), healthColor(lvl)) + "  " + dimStyle.Render("created "+ago(hc.CreatedAt)),
 		fmt.Sprintf("%s %s   %s %s",
 			dimStyle.Render("ClusterSelector:"), infoStyle.Render(flat(sel)),
 			dimStyle.Render("LivenessChecks:"), boldStyle.Render(fmt.Sprintf("%d", hc.LivenessCount)),
 		),
 		dimStyle.Render("Notifications: ") + mutedStyle.Render(notifStr),
-	}, "\n")
-	pg.add(boxStyle.BorderForeground(healthColor(lvl)).Width(max(w, 24)).Render(card))
+	}
+	pg.add(renderCard(healthColor(lvl), w, cardLines))
 
 	if banner := renderDiagnosticsBanner(diags, w); banner != "" {
 		pg.blank()

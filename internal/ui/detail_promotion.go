@@ -380,7 +380,7 @@ func (d *promotionDetail) rebuild() {
 			dimStyle.Render("Age:"), mutedStyle.Render(age(cp.CreatedAt)),
 		),
 	)
-	pg.add(boxStyle.BorderForeground(healthColor(lvl)).Width(max(w, 24)).Render(strings.Join(cardLines, "\n")))
+	pg.add(renderCard(healthColor(lvl), w, cardLines))
 
 	// Diagnostics & Failures Banner
 	if banner := renderDiagnosticsBanner(diags, w); banner != "" {
@@ -488,7 +488,7 @@ func (d *promotionDetail) rebuild() {
 				for _, fc := range st.FailedClusters {
 					line := "       ✗ " + boldStyle.Render(flat(fc.ClusterRef.Short()))
 					if fc.FailureMessage != "" {
-						line += " — " + errStyle.Render(flat(fc.FailureMessage))
+						line += " · " + errStyle.Render(flat(fc.FailureMessage))
 					}
 					pg.add(line)
 				}
