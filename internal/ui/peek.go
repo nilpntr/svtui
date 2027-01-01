@@ -309,18 +309,19 @@ func renderProfilePreview(e *env, p sveltos.Profile, rollup sveltos.ProfileRollu
 			len(p.TemplateResourceRefs), len(p.PreDeployChecks), len(p.ValidateHealths)))))
 	}
 
-	sums := sveltos.SummariesForProfile(p, e.snap.Summaries)
+	idx := e.index()
+	sums := idx.SummariesByOwner[p.Key()]
 	if len(sums) > 0 {
 		pg.section(fmt.Sprintf("ClusterSummaries (%d)", len(sums)), width)
 		for _, cs := range sums {
-			lvl, _ := sveltos.SummaryHealth(cs)
-			g, st := healthGlyph(lvl)
+			hr := idx.SummaryHealth[cs.Key()]
+			g, st := healthGlyph(hr.Health)
 			cl := flat(cs.ClusterNamespace) + "/" + flat(cs.ClusterName)
 			feats := featureMatrixCompact(cs.FeatureSummaries)
 			line := fmt.Sprintf("  %s %s  %s", st.Render(g), boldStyle.Render(pad(ansi.Truncate(cl, 24, "…"), 24)), feats)
 			pg.add(line)
-			if topErr := sveltos.SummaryTopError(cs); topErr != "" {
-				pg.add("      " + errStyle.Render(ansi.Truncate(flat(topErr), max(width-8, 16), "…")))
+			if hr.TopError != "" {
+				pg.add("      " + errStyle.Render(ansi.Truncate(flat(hr.TopError), max(width-8, 16), "…")))
 			}
 		}
 	}

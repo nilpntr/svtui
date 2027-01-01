@@ -57,7 +57,15 @@ func (h *home) Init() tea.Cmd {
 }
 
 func (h *home) onSnapshot() {
-	for _, t := range h.tabs {
+	for i, t := range h.tabs {
+		if ls, ok := t.(*listScreen); ok {
+			if i == h.active {
+				ls.onSnapshot()
+			} else {
+				ls.markDirty()
+			}
+			continue
+		}
 		if sy, ok := t.(syncable); ok {
 			sy.onSnapshot()
 		}
@@ -147,9 +155,10 @@ func (h *home) open(i int) tea.Cmd {
 	h.active = i
 	t := h.tabs[i]
 	if ls, ok := t.(*listScreen); ok {
+		ls.ensureFresh()
 		ls.setPeek(h.peek)
-		ls.SetSize(h.width, max(h.height-1, 0))
 	}
+	t.SetSize(h.width, max(h.height-1, 0))
 	if r, ok := t.(revealer); ok {
 		return from(t, r.reveal())
 	}
@@ -177,10 +186,10 @@ func (h *home) names() []string {
 		label := t.Title()
 		var errBadge string
 		if ls, ok := t.(*listScreen); ok {
-			if h.env.loaded || len(ls.list.Items()) > 0 {
-				label += fmt.Sprintf(" %d", len(ls.list.Items()))
+			total, failed, warn := ls.badgeCounts()
+			if h.env.loaded || total > 0 {
+				label += fmt.Sprintf(" %d", total)
 			}
-			failed, warn := ls.issueCounts()
 			switch {
 			case failed > 0:
 				errBadge = badge(fmt.Sprintf("%d!", failed), cCrit)
@@ -205,13 +214,13 @@ func (h *home) shown() (names []string, first, last int) {
 	fits := func(first, last int) bool {
 		w := -1
 		for _, n := range names[first : last+1] {
-			w += lipgloss.Width(n) + 1
+			w += cells(n) + 1
 		}
 		if first > 0 {
-			w += lipgloss.Width(moreLeft) + 1
+			w += cells(moreLeft) + 1
 		}
 		if last < len(names)-1 {
-			w += lipgloss.Width(moreRight) + 1
+			w += cells(moreRight) + 1
 		}
 		return h.width == 0 || w <= h.width
 	}
@@ -229,10 +238,11 @@ func (h *home) shown() (names []string, first, last int) {
 }
 
 func (h *home) SetSize(width, height int) {
-	h.width, h.height = width, height
-	for _, t := range h.tabs {
-		t.SetSize(width, max(height-1, 0))
+	if width == h.width && height == h.height {
+		return
 	}
+	h.width, h.height = width, height
+	h.tabs[h.active].SetSize(width, max(height-1, 0))
 }
 
 func (h *home) Title() string  { return h.tabs[h.active].Title() }

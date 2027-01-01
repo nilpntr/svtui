@@ -120,7 +120,7 @@ func pill(text string, c color.Color) string {
 func on(bg, s lipgloss.Style, text string) string { return s.Inherit(bg).Render(text) }
 
 func fill(s string, width int) string {
-	return s + barStyle.Render(strings.Repeat(" ", max(width-lipgloss.Width(s), 0)))
+	return s + barStyle.Render(strings.Repeat(" ", max(width-cells(s), 0)))
 }
 
 func paneTitle(text string, focused bool) string {
@@ -270,11 +270,40 @@ func ago(t time.Time) string {
 }
 
 func simple(s string, i int) int {
-	switch c := s[i]; {
-	case c >= ' ' && c < 0x7f:
+	c := s[i]
+	if c >= ' ' && c < 0x7f {
 		return 1
-	case c == 0xe2 && i+2 < len(s) && (s[i+1] == 0x94 || s[i+1] == 0x95) && s[i+2]&0xc0 == 0x80:
-		return 3
+	}
+	// 2-byte UTF-8: middle dot U+00B7 (0xC2 0xB7).
+	if c == 0xc2 && i+1 < len(s) && s[i+1] == 0xb7 {
+		return 2
+	}
+	// 3-byte UTF-8 narrow 1-cell UI glyphs verified against ansi.StringWidth:
+	// - U+2022 •, U+2026 …, U+2039 ‹, U+203A ›
+	// - U+2190..U+2193 arrows (← ↑ → ↓)
+	// - U+2500..U+259F box drawing & block elements (─ │ ╭ ╮ ╰ ╯ ▌ █ ░)
+	// - U+25B2 ▲, U+25B8 ▸, U+25B6/25C0 excluded, U+25B6? no, ▶ is U+25B6 (0x96 0xB6) -> check test!
+	// - U+25C8 ◈, U+25CB ○, U+25CF ●
+	// - U+2713 ✓, U+2717 ✗
+	// - U+2800..U+28FF braille spinners (⠋..⠏)
+	if c == 0xe2 && i+2 < len(s) && s[i+2]&0xc0 == 0x80 {
+		b1, b2 := s[i+1], s[i+2]
+		switch {
+		case b1 == 0x94 || b1 == 0x95 || (b1 == 0x96 && b2 <= 0x9f): // U+2500..U+259F
+			return 3
+		case b1 == 0x96 && (b2 == 0xb2 || b2 == 0xb8 || b2 == 0xb6): // ▲ ▸ ▶
+			return 3
+		case b1 == 0x97 && (b2 == 0x88 || b2 == 0x8b || b2 == 0x8f): // ◈ ○ ●
+			return 3
+		case b1 >= 0xa0 && b1 <= 0xa3: // U+2800..U+28FF (Braille)
+			return 3
+		case b1 == 0x80 && (b2 == 0xa2 || b2 == 0xa6 || b2 == 0xb9 || b2 == 0xba): // • … ‹ ›
+			return 3
+		case b1 == 0x86 && b2 >= 0x90 && b2 <= 0x93: // ← ↑ → ↓
+			return 3
+		case b1 == 0x9c && (b2 == 0x93 || b2 == 0x97): // ✓ ✗
+			return 3
+		}
 	}
 	return 0
 }
@@ -345,8 +374,8 @@ func tail(s string, width int) string {
 }
 
 func spread(left, right string, width int) string {
-	room := width - lipgloss.Width(right)
-	if lipgloss.Width(left) >= room {
+	room := width - cells(right)
+	if cells(left) >= room {
 		left = ansi.Truncate(left, max(room-1, 0), "…")
 	}
 	return pad(left, room) + right

@@ -44,9 +44,17 @@ type env struct {
 	clusterLabel  string // human-readable label for clusterFilter
 	errorsOnly    bool
 	snap          sveltos.Snapshot
+	idx           *sveltos.SnapshotIndex
 	loaded        bool
 	syncErr       error
 	count         int // vim repeat count while handling a key
+}
+
+func (e *env) index() *sveltos.SnapshotIndex {
+	if e.idx == nil {
+		e.idx = sveltos.BuildIndex(e.snap)
+	}
+	return e.idx
 }
 
 // screen is one page on the navigation stack (tuig architecture).
@@ -412,6 +420,7 @@ func (a *App) schedulePoll(gen int) tea.Cmd {
 
 func (a *App) applySnapshot(snap sveltos.Snapshot) {
 	a.env.snap = snap
+	a.env.idx = sveltos.BuildIndex(snap)
 	a.env.loaded = true
 	a.env.syncErr = nil
 	for _, s := range a.stack {
@@ -709,7 +718,7 @@ func (a *App) updateConfirm(msg tea.KeyPressMsg) tea.Cmd {
 func (a *App) openPicker(kind pickerKind) tea.Cmd {
 	switch kind {
 	case pickNamespace:
-		infos := sveltos.NamespacesInfo(a.env.snap)
+		infos := a.env.index().Namespaces
 		a.picker = newNamespacePicker(a.env.isDark, infos, a.env.namespace)
 		return a.picker.Init()
 	case pickCluster:
@@ -929,10 +938,13 @@ func (a *App) idle() bool {
 }
 
 func (a *App) layout() {
-	h := a.contentHeight(a.header(), a.footer())
-	for _, s := range a.stack {
-		s.SetSize(a.width, h)
+	headerH := 1
+	if a.height >= 20 {
+		headerH = 2
 	}
+	const footerH = 2
+	h := max(a.height-headerH-footerH, 0)
+	a.top().SetSize(a.width, h)
 	if a.picker != nil {
 		a.picker.setSize(a.width, h)
 	}
@@ -987,14 +999,14 @@ func (a *App) header() string {
 
 	title := clean(a.top().Title())
 	left := logo + scope + barStyle.Render(" · "+crumb) + on(barStyle, boldStyle, title)
-	if a.width > 0 && lipgloss.Width(left)+lipgloss.Width(right) > a.width {
+	if a.width > 0 && cells(left)+cells(right) > a.width {
 		// Drop breadcrumb/scope gradually on narrow terminals.
 		left = logo + barStyle.Render(" ") + on(barStyle, boldStyle, title)
-		if lipgloss.Width(left)+lipgloss.Width(right) > a.width {
+		if cells(left)+cells(right) > a.width {
 			right = modeBadge
 		}
 	}
-	bar := fill(left, a.width-lipgloss.Width(right)) + right
+	bar := fill(left, a.width-cells(right)) + right
 	if a.height >= 20 {
 		bar += "\n"
 	}
@@ -1125,6 +1137,7 @@ func (a *App) framed(lines []string) string {
 	top, right, bottom, left := a.frame.GetPadding()
 	blank := strings.Repeat(" ", left+widest+right)
 	var b strings.Builder
+	b.Grow((len(lines) + top + bottom) * (len(blank) + 64))
 	b.WriteString(strings.Repeat(blank+"\n", top))
 	for i, l := range lines {
 		if i > 0 {
@@ -1137,8 +1150,37 @@ func (a *App) framed(lines []string) string {
 }
 
 func (a *App) overlay(body, box string, h int) string {
-	at := lipgloss.NewLayer(box).X(max((a.width-lipgloss.Width(box))/2, 0)).Y(max((h-lipgloss.Height(box))/2, 0)).Z(1)
-	return lipgloss.NewCompositor(lipgloss.NewLayer(body), at).Render()
+	bgLines := strings.Split(body, "\n")
+	if len(bgLines) < h {
+		extra := make([]string, h-len(bgLines))
+		bgLines = append(bgLines, extra...)
+	} else if len(bgLines) > h {
+		bgLines = bgLines[:h]
+	}
+	boxLines := strings.Split(box, "\n")
+	boxW := 0
+	for _, bl := range boxLines {
+		if w := cells(bl); w > boxW {
+			boxW = w
+		}
+	}
+	x := max((a.width-boxW)/2, 0)
+	y := max((h-len(boxLines))/2, 0)
+	for i, bl := range boxLines {
+		row := y + i
+		if row < 0 || row >= h {
+			continue
+		}
+		bg := bgLines[row]
+		leftPart := pad(cut(bg, 0, x), x)
+		rightStart := x + boxW
+		rightPart := ""
+		if a.width > rightStart {
+			rightPart = cut(bg, rightStart, a.width)
+		}
+		bgLines[row] = leftPart + "\x1b[0m" + pad(bl, boxW) + "\x1b[0m" + rightPart
+	}
+	return strings.Join(bgLines, "\n")
 }
 
 func (a *App) mouse(msg tea.MouseMsg) tea.Cmd {

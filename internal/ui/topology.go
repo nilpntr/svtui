@@ -12,16 +12,19 @@ var (
 )
 
 // topologyScreen displays the interactive fleet-wide Sveltos Profile & Cluster DAG.
+// It rebuilds lazily on snapshot changes so inactive Watch updates do zero DAG layout work.
 type topologyScreen struct {
 	env           *env
 	dag           *dagView
 	showClusters  bool
+	dirty         bool
 	width, height int
 }
 
 var (
 	_ screen   = (*topologyScreen)(nil)
 	_ animator = (*topologyScreen)(nil)
+	_ revealer = (*topologyScreen)(nil)
 	_ syncable = (*topologyScreen)(nil)
 )
 
@@ -29,9 +32,9 @@ func newTopologyScreen(e *env) *topologyScreen {
 	t := &topologyScreen{
 		env:          e,
 		showClusters: true,
+		dirty:        true,
 	}
-	nodes, edges := buildFleetDAGWithClusters(e, t.showClusters)
-	t.dag = newDagView(t.dagTitle(), nodes, edges)
+	t.dag = newDagView(t.dagTitle(), nil, nil)
 	return t
 }
 
@@ -42,23 +45,42 @@ func (t *topologyScreen) dagTitle() string {
 	return "Fleet Topology · Profiles Only"
 }
 
-func (t *topologyScreen) rebuild() {
+func (t *topologyScreen) ensureFresh() {
+	if !t.dirty {
+		return
+	}
+	t.dirty = false
 	nodes, edges := buildFleetDAGWithClusters(t.env, t.showClusters)
 	t.dag.title = t.dagTitle()
 	t.dag.setData(nodes, edges)
+	if t.width > 0 && t.height > 0 {
+		t.dag.setSize(t.width, t.height)
+	}
 }
 
 func (t *topologyScreen) Init() tea.Cmd { return nil }
 
 func (t *topologyScreen) onSnapshot() {
-	t.rebuild()
+	t.dirty = true
+}
+
+func (t *topologyScreen) reveal() tea.Cmd {
+	t.ensureFresh()
+	return nil
 }
 
 func (t *topologyScreen) animating() bool {
-	return t.env.loaded && t.dag.animating()
+	if !t.env.loaded {
+		return false
+	}
+	t.ensureFresh()
+	return t.dag.animating()
 }
 
 func (t *topologyScreen) SetSize(width, height int) {
+	if width == t.width && height == t.height {
+		return
+	}
 	t.width = width
 	t.height = height
 	t.dag.setSize(width, height)
@@ -67,6 +89,7 @@ func (t *topologyScreen) SetSize(width, height int) {
 func (t *topologyScreen) Title() string { return "Topology" }
 
 func (t *topologyScreen) Status() string {
+	t.ensureFresh()
 	mode := "profiles+clusters"
 	if !t.showClusters {
 		mode = "profiles only"
@@ -85,6 +108,7 @@ func (t *topologyScreen) Help() []key.Binding {
 }
 
 func (t *topologyScreen) Update(msg tea.Msg) tea.Cmd {
+	t.ensureFresh()
 	switch msg := msg.(type) {
 	case frameMsg:
 		t.dag.tick()
@@ -92,7 +116,8 @@ func (t *topologyScreen) Update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		if msg.String() == "t" {
 			t.showClusters = !t.showClusters
-			t.rebuild()
+			t.dirty = true
+			t.ensureFresh()
 			if t.showClusters {
 				return info("Topology: showing Profiles + Clusters")
 			}
@@ -114,5 +139,6 @@ func (t *topologyScreen) View() string {
 	if !t.env.loaded {
 		return "\n  " + mutedStyle.Render("Loading Sveltos fleet topology…")
 	}
+	t.ensureFresh()
 	return t.dag.View()
 }

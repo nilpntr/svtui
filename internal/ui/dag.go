@@ -100,30 +100,36 @@ type dagEdgeSpec struct {
 }
 
 type dagGraph struct {
-	nodes  []dagNode
-	paths  []dagPath
-	links  []uint8 // bitmask of line segments leaving each cell
-	order  []int   // real node indices ordered column by column, top to bottom
-	inCnt  map[string]int
-	outCnt map[string]int
-	w, h   int
+	nodes     []dagNode
+	paths     []dagPath
+	links     []uint8 // bitmask of line segments leaving each cell
+	order     []int   // real node indices ordered column by column, top to bottom
+	idIdx     map[string]int
+	inCnt     map[string]int
+	outCnt    map[string]int
+	w, h      int
+	glyphBuf  []rune
+	inkBuf    []dagInk
+	labelsBuf map[int]dagCellLabel
 }
 
 type dagNode struct {
-	spec     dagNodeSpec
-	name     string // sanitized display name
-	sublabel string // sanitized display sublabel
-	pass     bool   // true for pass-through routing dummy node
-	layer    int
-	slot     int
-	x, y, w  int
-	in, out  bool
+	spec      dagNodeSpec
+	name      string // sanitized display name
+	sublabel  string // sanitized display sublabel
+	idleLabel string // cached interior text when not selected and not active
+	pass      bool   // true for pass-through routing dummy node
+	layer     int
+	slot      int
+	x, y, w   int
+	in, out   bool
 }
 
 type dagPath struct {
-	from, to int
-	label    string
-	cells    []int
+	from, to   int
+	label      string
+	cells      []int
+	minY, maxY int
 }
 
 type dagTrack struct{ from, to []int }
@@ -427,12 +433,24 @@ func (g *dagGraph) place(chains [][]int, chainLabels []string) {
 		if idx < len(chainLabels) {
 			lbl = chainLabels[idx]
 		}
-		g.paths = append(g.paths, dagPath{c[0], c[len(c)-1], lbl, cells})
+		minY, maxY := g.h, -1
+		for _, cell := range cells {
+			y := cell / g.w
+			if y < minY {
+				minY = y
+			}
+			if y > maxY {
+				maxY = y
+			}
+		}
+		g.paths = append(g.paths, dagPath{c[0], c[len(c)-1], lbl, cells, minY, maxY})
 	}
 
+	g.idIdx = make(map[string]int, len(g.nodes))
 	for i, n := range g.nodes {
 		if !n.pass {
 			g.order = append(g.order, i)
+			g.idIdx[n.spec.ID] = i
 		}
 	}
 	slices.SortFunc(g.order, func(a, b int) int {
@@ -551,60 +569,104 @@ func (g *dagGraph) findID(id string) int {
 	if id == "" {
 		return -1
 	}
-	return slices.IndexFunc(g.nodes, func(n dagNode) bool { return !n.pass && n.spec.ID == id })
+	if i, ok := g.idIdx[id]; ok {
+		return i
+	}
+	return -1
 }
 
 func (g *dagGraph) view(selID string, frame, reveal, left, top, width, rows int) []string {
 	if g.w == 0 || g.h == 0 || width <= 0 || rows <= 0 {
 		return nil
 	}
-	glyph := make([]rune, len(g.links))
-	ink := make([]dagInk, len(g.links))
-	for i, l := range g.links {
+	endY := min(top+rows, g.h)
+	if top >= endY {
+		return nil
+	}
+	visH := endY - top
+	visN := visH * g.w
+	if cap(g.glyphBuf) < visN {
+		g.glyphBuf = make([]rune, visN)
+		g.inkBuf = make([]dagInk, visN)
+	}
+	glyph := g.glyphBuf[:visN]
+	ink := g.inkBuf[:visN]
+	base := top * g.w
+	linksSlice := g.links[base : base+visN]
+	for i, l := range linksSlice {
 		glyph[i] = dagLines[l]
-	}
-
-	selIdx := g.findID(selID)
-	labels := map[int]dagCellLabel{}
-	for i, n := range g.nodes {
-		if !n.pass {
-			g.box(glyph, ink, labels, n, i == selIdx, frame)
-		}
-	}
-	for _, p := range g.paths {
-		g.line(glyph, ink, p, selIdx, frame)
+		ink[i] = dagInkDim
 	}
 
 	revealRight := g.w * min(reveal, dagReveal) / dagReveal
 	right := min(left+width, revealRight)
-	var out []string
-	for y := top; y < min(top+rows, g.h); y++ {
+
+	selIdx := g.findID(selID)
+	if g.labelsBuf == nil {
+		g.labelsBuf = make(map[int]dagCellLabel, 32)
+	} else {
+		clear(g.labelsBuf)
+	}
+	labels := g.labelsBuf
+	for i := range g.nodes {
+		n := &g.nodes[i]
+		if n.pass || n.y+2 < top || n.y >= endY || n.x+n.w <= left || n.x >= right {
+			continue
+		}
+		g.box(glyph, ink, labels, n, i == selIdx, frame, top, endY)
+	}
+	for _, p := range g.paths {
+		if p.maxY < top || p.minY >= endY {
+			continue
+		}
+		g.line(glyph, ink, p, selIdx, frame, base, base+visN)
+	}
+
+	out := make([]string, 0, visH)
+	for vy := 0; vy < visH; vy++ {
 		if right <= left {
 			out = append(out, "")
 			continue
 		}
+		rowOff := vy * g.w
 		var b strings.Builder
-		for x := 0; x < g.w; {
-			if l, ok := labels[y*g.w+x]; ok {
+		b.Grow(max((right-left)*2, 16))
+		startX := 0
+		if left > 0 {
+			// If a label starts before left and crosses into [left, right), start from 0 and cut.
+			startX = left
+			for lx := max(0, left-dagName-dagSub-10); lx < left; lx++ {
+				if l, ok := labels[rowOff+lx]; ok && lx+l.w > left {
+					startX = 0
+					break
+				}
+			}
+		}
+		for x := startX; x < right && x < g.w; {
+			if l, ok := labels[rowOff+x]; ok {
 				b.WriteString(l.text)
 				x += l.w
 				continue
 			}
-			k, start := ink[y*g.w+x], x
-			for x < g.w && ink[y*g.w+x] == k {
-				if _, ok := labels[y*g.w+x]; ok {
+			k, segStart := ink[rowOff+x], x
+			for x < right && x < g.w && ink[rowOff+x] == k {
+				if _, ok := labels[rowOff+x]; ok {
 					break
 				}
 				x++
 			}
-			b.WriteString(k.style().Render(string(glyph[y*g.w+start : y*g.w+x])))
+			b.WriteString(k.style().Render(string(glyph[rowOff+segStart : rowOff+x])))
 		}
-		out = append(out, ansi.Cut(b.String(), left, right))
+		if startX == left {
+			out = append(out, b.String())
+		} else {
+			out = append(out, ansi.Cut(b.String(), left, right))
+		}
 	}
 	return out
 }
 
-func (g *dagGraph) box(glyph []rune, ink []dagInk, labels map[int]dagCellLabel, n dagNode, selected bool, frame int) {
+func (g *dagGraph) box(glyph []rune, ink []dagInk, labels map[int]dagCellLabel, n *dagNode, selected bool, frame, top, endY int) {
 	parts, border := dagRound, healthInk(n.spec.Health)
 	switch {
 	case selected:
@@ -614,6 +676,8 @@ func (g *dagGraph) box(glyph []rune, ink []dagInk, labels map[int]dagCellLabel, 
 	}
 
 	x2, y2 := n.x+n.w-1, n.y+2
+	base := top * g.w
+	limit := (endY - top) * g.w
 	ring := make([]int, 0, 2*n.w+2)
 	for x := n.x; x <= x2; x++ {
 		ring = append(ring, n.y*g.w+x)
@@ -647,15 +711,28 @@ func (g *dagGraph) box(glyph []rune, ink []dagInk, labels map[int]dagCellLabel, 
 		case i == 2*n.w+1:
 			r = in
 		}
-		glyph[c], ink[c] = r, border
+		if vc := c - base; vc >= 0 && vc < limit {
+			glyph[vc], ink[vc] = r, border
+		}
 	}
 
 	// Animated clockwise chase around active node borders.
 	if n.spec.Active && len(ring) > 0 {
 		for k := range 3 {
 			idx := ((frame-k)%len(ring) + len(ring)) % len(ring)
-			ink[ring[idx]] = dagInkSpark
+			if vc := ring[idx] - base; vc >= 0 && vc < limit {
+				ink[vc] = dagInkSpark
+			}
 		}
+	}
+
+	if n.y+1 < top || n.y+1 >= endY {
+		return
+	}
+
+	if !selected && !n.spec.Active && n.idleLabel != "" {
+		labels[(n.y+1-top)*g.w+n.x+1] = dagCellLabel{text: n.idleLabel, w: n.w - 2}
+		return
 	}
 
 	m, st := healthGlyph(n.spec.Health)
@@ -681,13 +758,17 @@ func (g *dagGraph) box(glyph []rune, ink []dagInk, labels map[int]dagCellLabel, 
 	if subText != "" {
 		right = mutedStyle.Render(subText) + " "
 	}
-	labels[(n.y+1)*g.w+n.x+1] = dagCellLabel{
-		text: spread(left, right, n.w-2),
+	lbl := spread(left, right, n.w-2)
+	if !selected && !n.spec.Active {
+		n.idleLabel = lbl
+	}
+	labels[(n.y+1-top)*g.w+n.x+1] = dagCellLabel{
+		text: lbl,
 		w:    n.w - 2,
 	}
 }
 
-func (g *dagGraph) line(glyph []rune, ink []dagInk, p dagPath, selIdx, frame int) {
+func (g *dagGraph) line(glyph []rune, ink []dagInk, p dagPath, selIdx, frame, base, endCell int) {
 	fromSpec := g.nodes[p.from].spec
 	toSpec := g.nodes[p.to].spec
 
@@ -696,18 +777,22 @@ func (g *dagGraph) line(glyph []rune, ink []dagInk, p dagPath, selIdx, frame int
 		k = dagInkAccent
 	}
 	sparks := toSpec.Active
+	last := len(p.cells) - 1
 	for i, c := range p.cells {
-		if c < 0 || c >= len(ink) {
+		if c < base || c >= endCell {
 			continue
 		}
+		vc := c - base
 		kc := k
 		if sparks && i%dagSpark == frame%dagSpark {
 			kc = dagInkSpark
-			if i < len(p.cells)-1 { // preserve the entry arrow glyph
-				glyph[c] = dagHeavy[g.links[c]]
+			if i < last { // preserve the entry arrow glyph
+				glyph[vc] = dagHeavy[g.links[c]]
 			}
 		}
-		ink[c] = max(ink[c], kc)
+		if kc > ink[vc] {
+			ink[vc] = kc
+		}
 	}
 }
 
@@ -2057,7 +2142,7 @@ func buildFleetDAGWithClusters(e *env, includeClusters bool) ([]dagNodeSpec, []d
 			return p.Namespace == ns
 		}
 		// Include ClusterProfiles that target at least one cluster or summary in the active namespace.
-		for _, cs := range sveltos.SummariesForProfile(p, e.snap.Summaries) {
+		for _, cs := range e.index().SummariesByOwner[p.Key()] {
 			if cs.Namespace == ns || cs.ClusterNamespace == ns {
 				return true
 			}
@@ -2076,7 +2161,7 @@ func buildFleetDAGWithClusters(e *env, includeClusters bool) ([]dagNodeSpec, []d
 	}
 
 	addProfileNode := func(p sveltos.Profile) string {
-		rollup := sveltos.RollupProfile(p, e.snap.Summaries, allProfiles)
+		rollup := e.index().ProfileRollups[p.Key()]
 		kindTag := "CP"
 		name := p.Name
 		if !p.IsClusterScoped() {
@@ -2133,7 +2218,7 @@ func buildFleetDAGWithClusters(e *env, includeClusters bool) ([]dagNodeSpec, []d
 			continue
 		}
 		if e.errorsOnly {
-			rollup := sveltos.RollupProfile(p, e.snap.Summaries, allProfiles)
+			rollup := e.index().ProfileRollups[p.Key()]
 			if rollup.Health != sveltos.HealthFailed && rollup.Health != sveltos.HealthWarning {
 				continue
 			}
@@ -2219,7 +2304,7 @@ func buildFleetDAGWithClusters(e *env, includeClusters bool) ([]dagNodeSpec, []d
 			b.addEdge(pID, cID, "")
 		}
 
-		for _, cs := range sveltos.SummariesForProfile(p, e.snap.Summaries) {
+		for _, cs := range e.index().SummariesByOwner[p.Key()] {
 			cl, _ := resolveCluster(cs.ClusterType, cs.ClusterNamespace, cs.ClusterName)
 			linkCluster(cl)
 		}

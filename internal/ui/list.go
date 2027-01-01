@@ -91,33 +91,46 @@ const (
 	listSep      = 2
 )
 
-func fitCols(width int, left string, cols []string) []string {
-	w := lipgloss.Width(left) + minListTitle
-	for _, c := range cols {
-		w += listSep + lipgloss.Width(c)
+func fitCols(width int, leftW int, cols []string, colW []int) []string {
+	w := leftW + minListTitle
+	for _, cw := range colW {
+		w += listSep + cw
 	}
-	for len(cols) > 0 && w > width {
-		w -= listSep + lipgloss.Width(cols[len(cols)-1])
-		cols = cols[:len(cols)-1]
+	n := len(cols)
+	for n > 0 && w > width {
+		w -= listSep + colW[n-1]
+		n--
 	}
-	return cols
+	return cols[:n]
 }
 
 func renderRowLine(width int, left, mainText string, mainStyle lipgloss.Style, suffix string, cols []string, bg lipgloss.Style) string {
-	var right string
-	for _, c := range fitCols(width, left, cols) {
-		right = bg.Render(strings.Repeat(" ", listSep)) + c + right
+	leftW := cells(left)
+	colW := make([]int, len(cols))
+	for i, c := range cols {
+		colW[i] = cells(c)
 	}
-	avail := max(width-lipgloss.Width(left)-lipgloss.Width(right), 0)
+	kept := fitCols(width, leftW, cols, colW)
+	var right string
+	rightW := 0
+	sepStr := bg.Render(strings.Repeat(" ", listSep))
+	for i, c := range kept {
+		right = sepStr + c + right
+		rightW += listSep + colW[i]
+	}
+	avail := max(width-leftW-rightW, 0)
 	mid := on(bg, mainStyle, ansi.Truncate(mainText, avail, "…"))
+	midW := cells(mid)
 	if suffix != "" {
-		rem := avail - lipgloss.Width(mid)
+		rem := avail - midW
 		if rem > 4 {
-			mid += bg.Render("  ") + ansi.Truncate(suffix, rem-2, "…")
+			s := ansi.Truncate(suffix, rem-2, "…")
+			mid += bg.Render("  ") + s
+			midW += 2 + cells(s)
 		}
 	}
-	gap := max(width-lipgloss.Width(left)-lipgloss.Width(mid)-lipgloss.Width(right), 0)
-	return ansi.Truncate(left+mid+bg.Render(strings.Repeat(" ", gap))+right, width, "")
+	gap := max(width-leftW-midW-rightW, 0)
+	return left + mid + bg.Render(strings.Repeat(" ", gap)) + right
 }
 
 // --- Profile Item ---
@@ -692,8 +705,27 @@ func (r sveltosRows) Render(w io.Writer, m list.Model, index int, item list.Item
 	}
 	current := index == m.Index()
 	digits := len(strconv.Itoa(max(len(m.VisibleItems()), 1)))
+	rowW := max(m.Width()-digits-1, 10)
 	num := on(rowBG(current), ruleStyle, fmt.Sprintf("%*d ", digits, index+1))
-	fmt.Fprint(w, num+entry.row(max(m.Width()-digits-1, 10), current))
+	if !current {
+		if r.l.rowCacheW != rowW {
+			r.l.rowCacheW = rowW
+			clear(r.l.rowCache)
+		}
+		k := entry.key()
+		if cached, hit := r.l.rowCache[k]; hit {
+			fmt.Fprint(w, num+cached)
+			return
+		}
+		rendered := entry.row(rowW, false)
+		if r.l.rowCache == nil {
+			r.l.rowCache = make(map[string]string, 64)
+		}
+		r.l.rowCache[k] = rendered
+		fmt.Fprint(w, num+rendered)
+		return
+	}
+	fmt.Fprint(w, num+entry.row(rowW, true))
 }
 
 // --- Reusable List Screen ---
@@ -710,6 +742,13 @@ type listScreen struct {
 	reopen        bool
 	peek          peek
 	width, height int
+	sizedPeek     bool
+	dirty         bool
+	totalCount    int
+	failedCount   int
+	warnCount     int
+	rowCacheW     int
+	rowCache      map[string]string
 }
 
 var (
@@ -793,19 +832,16 @@ func profileMatchesCluster(p sveltos.Profile, summaries []sveltos.ClusterSummary
 }
 
 func buildProfileItems(e *env) []list.Item {
-	allProfiles := make(map[string]sveltos.Profile, len(e.snap.Profiles))
-	for _, p := range e.snap.Profiles {
-		allProfiles[p.Key()] = p
-	}
-	var items []profileItem
+	idx := e.index()
+	items := make([]profileItem, 0, len(e.snap.Profiles))
 	for _, p := range e.snap.Profiles {
 		if e.namespace != "" && !p.IsClusterScoped() && p.Namespace != e.namespace {
 			continue
 		}
-		if e.clusterFilter != "" && !profileMatchesCluster(p, e.snap.Summaries, e.clusterFilter) {
+		if e.clusterFilter != "" && !profileMatchesCluster(p, idx.SummariesByOwner[p.Key()], e.clusterFilter) {
 			continue
 		}
-		rollup := sveltos.RollupProfile(p, e.snap.Summaries, allProfiles)
+		rollup := idx.ProfileRollups[p.Key()]
 		if e.errorsOnly && rollup.Health != sveltos.HealthFailed && rollup.Health != sveltos.HealthWarning {
 			continue
 		}
@@ -825,7 +861,8 @@ func buildProfileItems(e *env) []list.Item {
 }
 
 func buildSummaryItems(e *env) []list.Item {
-	var items []summaryItem
+	idx := e.index()
+	items := make([]summaryItem, 0, len(e.snap.Summaries))
 	for _, cs := range e.snap.Summaries {
 		if e.namespace != "" && cs.Namespace != e.namespace {
 			continue
@@ -833,14 +870,14 @@ func buildSummaryItems(e *env) []list.Item {
 		if e.clusterFilter != "" && cs.TargetClusterKey() != e.clusterFilter {
 			continue
 		}
-		lvl, _ := sveltos.SummaryHealth(cs)
-		if e.errorsOnly && lvl != sveltos.HealthFailed && lvl != sveltos.HealthWarning {
+		hr := idx.SummaryHealth[cs.Key()]
+		if e.errorsOnly && hr.Health != sveltos.HealthFailed && hr.Health != sveltos.HealthWarning {
 			continue
 		}
 		items = append(items, summaryItem{
 			cs:     cs,
-			lvl:    lvl,
-			topErr: sveltos.SummaryTopError(cs),
+			lvl:    hr.Health,
+			topErr: hr.TopError,
 		})
 	}
 	slices.SortStableFunc(items, func(a, b summaryItem) int {
@@ -857,7 +894,8 @@ func buildSummaryItems(e *env) []list.Item {
 }
 
 func buildClusterItems(e *env) []list.Item {
-	var items []clusterItem
+	idx := e.index()
+	items := make([]clusterItem, 0, len(e.snap.Clusters))
 	for _, c := range e.snap.Clusters {
 		if e.namespace != "" && c.Namespace != e.namespace {
 			continue
@@ -866,10 +904,10 @@ func buildClusterItems(e *env) []list.Item {
 			continue
 		}
 		lvl, diags := sveltos.ClusterHealth(c)
-		sums := sveltos.SummariesForCluster(c, e.snap.Summaries)
+		sums := idx.SummariesByCluster[c.Key()]
 		failing := 0
 		for _, cs := range sums {
-			if sl, _ := sveltos.SummaryHealth(cs); sl == sveltos.HealthFailed {
+			if idx.SummaryHealth[cs.Key()].Health == sveltos.HealthFailed {
 				failing++
 			}
 		}
@@ -1087,12 +1125,143 @@ func (l *listScreen) Init() tea.Cmd {
 	return nil
 }
 
+func (l *listScreen) markDirty() {
+	l.dirty = true
+	clear(l.rowCache)
+	l.totalCount, l.failedCount, l.warnCount = l.quickCounts()
+}
+
+func (l *listScreen) ensureFresh() {
+	if l.dirty {
+		l.onSnapshot()
+	}
+}
+
+func (l *listScreen) quickCounts() (total, failed, warn int) {
+	e := l.env
+	idx := e.index()
+	switch l.kind {
+	case listProfiles:
+		for _, p := range e.snap.Profiles {
+			if e.namespace != "" && !p.IsClusterScoped() && p.Namespace != e.namespace {
+				continue
+			}
+			if e.clusterFilter != "" && !profileMatchesCluster(p, idx.SummariesByOwner[p.Key()], e.clusterFilter) {
+				continue
+			}
+			h := idx.ProfileRollups[p.Key()].Health
+			if e.errorsOnly && h != sveltos.HealthFailed && h != sveltos.HealthWarning {
+				continue
+			}
+			total++
+			if h == sveltos.HealthFailed {
+				failed++
+			} else if h == sveltos.HealthWarning {
+				warn++
+			}
+		}
+	case listSummaries:
+		for _, cs := range e.snap.Summaries {
+			if e.namespace != "" && cs.Namespace != e.namespace {
+				continue
+			}
+			if e.clusterFilter != "" && cs.TargetClusterKey() != e.clusterFilter {
+				continue
+			}
+			h := idx.SummaryHealth[cs.Key()].Health
+			if e.errorsOnly && h != sveltos.HealthFailed && h != sveltos.HealthWarning {
+				continue
+			}
+			total++
+			if h == sveltos.HealthFailed {
+				failed++
+			} else if h == sveltos.HealthWarning {
+				warn++
+			}
+		}
+	case listClusters:
+		for _, c := range e.snap.Clusters {
+			if e.namespace != "" && c.Namespace != e.namespace {
+				continue
+			}
+			if e.clusterFilter != "" && c.Key() != e.clusterFilter {
+				continue
+			}
+			h, _ := sveltos.ClusterHealth(c)
+			if h == sveltos.HealthHealthy {
+				for _, cs := range idx.SummariesByCluster[c.Key()] {
+					if idx.SummaryHealth[cs.Key()].Health == sveltos.HealthFailed {
+						h = sveltos.HealthWarning
+						break
+					}
+				}
+			}
+			if e.errorsOnly && h != sveltos.HealthFailed && h != sveltos.HealthWarning {
+				continue
+			}
+			total++
+			if h == sveltos.HealthFailed {
+				failed++
+			} else if h == sveltos.HealthWarning {
+				warn++
+			}
+		}
+	case listPromotions:
+		for _, cp := range e.snap.Promotions {
+			h, _ := sveltos.PromotionHealth(cp)
+			if e.errorsOnly && h != sveltos.HealthFailed && h != sveltos.HealthWarning {
+				continue
+			}
+			total++
+			if h == sveltos.HealthFailed {
+				failed++
+			} else if h == sveltos.HealthWarning {
+				warn++
+			}
+		}
+	case listReports:
+		items := l.build(e)
+		total = len(items)
+		for _, item := range items {
+			if en, ok := item.(sveltosEntry); ok {
+				if en.health() == sveltos.HealthFailed {
+					failed++
+				} else if en.health() == sveltos.HealthWarning {
+					warn++
+				}
+			}
+		}
+	}
+	return total, failed, warn
+}
+
+func (l *listScreen) badgeCounts() (total, failed, warn int) {
+	if l.dirty {
+		return l.totalCount, l.failedCount, l.warnCount
+	}
+	return len(l.list.Items()), l.failedCount, l.warnCount
+}
+
 func (l *listScreen) onSnapshot() {
+	l.dirty = false
+	clear(l.rowCache)
 	prevKey := ""
 	if sel, ok := l.list.SelectedItem().(sveltosEntry); ok && sel != nil {
 		prevKey = sel.key()
 	}
 	items := l.build(l.env)
+	failed, warn := 0, 0
+	for _, item := range items {
+		if e, ok := item.(sveltosEntry); ok {
+			switch e.health() {
+			case sveltos.HealthFailed:
+				failed++
+			case sveltos.HealthWarning:
+				warn++
+			}
+		}
+	}
+	l.totalCount, l.failedCount, l.warnCount = len(items), failed, warn
 	if filter := l.list.SetItems(items); filter != nil {
 		l.list, _ = l.list.Update(filter())
 	}
@@ -1120,17 +1289,7 @@ func (l *listScreen) reselect(prevKey string) {
 }
 
 func (l *listScreen) issueCounts() (failed, warn int) {
-	for _, item := range l.list.Items() {
-		if e, ok := item.(sveltosEntry); ok {
-			switch e.health() {
-			case sveltos.HealthFailed:
-				failed++
-			case sveltos.HealthWarning:
-				warn++
-			}
-		}
-	}
-	return failed, warn
+	return l.failedCount, l.warnCount
 }
 
 func (l *listScreen) Update(msg tea.Msg) tea.Cmd {
@@ -1251,10 +1410,18 @@ func (l *listScreen) move(msg tea.KeyPressMsg) bool {
 		to(l.list.Index() + scrollStep(&l.scroll, n, max(l.list.Paginator.PerPage/2, 1)))
 	case key.Matches(msg, keyHalfUp):
 		to(l.list.Index() - scrollStep(&l.scroll, n, max(l.list.Paginator.PerPage/2, 1)))
-	case key.Matches(msg, km.CursorUp, km.CursorDown, km.PrevPage, km.NextPage, km.GoToStart, km.GoToEnd):
-		for range max(n, 1) {
-			l.list, _ = l.list.Update(msg)
-		}
+	case key.Matches(msg, km.CursorDown):
+		to(l.list.Index() + max(n, 1))
+	case key.Matches(msg, km.CursorUp):
+		to(l.list.Index() - max(n, 1))
+	case key.Matches(msg, km.NextPage):
+		to(l.list.Index() + max(n, 1)*max(l.list.Paginator.PerPage, 1))
+	case key.Matches(msg, km.PrevPage):
+		to(l.list.Index() - max(n, 1)*max(l.list.Paginator.PerPage, 1))
+	case key.Matches(msg, km.GoToStart):
+		to(0)
+	case key.Matches(msg, km.GoToEnd):
+		to(rows - 1)
 	default:
 		return false
 	}
@@ -1325,14 +1492,15 @@ func (l *listScreen) modeBar() string {
 	}
 	right := strings.Join(rightParts, on(barStyle, dimStyle, " · ")) + barStyle.Render(" ")
 
-	room := max(w-lipgloss.Width(right), 0)
-	if lipgloss.Width(left) > room {
+	room := max(w-cells(right), 0)
+	if cells(left) > room {
 		left = ansi.Truncate(left, max(room-1, 0), "") + barStyle.Render("…")
 	}
 	return fill(left, room) + right
 }
 
 func (l *listScreen) View() string {
+	l.ensureFresh()
 	switch {
 	case !l.env.loaded && l.env.syncErr != nil:
 		return errStyle.Render("Could not load Sveltos resources: "+clean(l.env.syncErr.Error())) +
@@ -1348,7 +1516,10 @@ func (l *listScreen) View() string {
 }
 
 func (l *listScreen) SetSize(width, height int) {
-	l.width, l.height = width, height
+	if width == l.width && height == l.height && l.sizedPeek == l.peek.on {
+		return
+	}
+	l.width, l.height, l.sizedPeek = width, height, l.peek.on
 	w, h := width, max(height-1, 0)
 	if l.peek.on {
 		w, h = l.sizePeek(width, height)

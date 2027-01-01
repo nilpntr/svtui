@@ -529,3 +529,15 @@ func TestNoEscapeReachesTheTerminal(t *testing.T) {
 	d.press("5gt")
 	checkClean("Topology tab")
 }
+
+func TestCellsMatchesAnsiWidth(t *testing.T) {
+	// Verify every rune accepted by simple() matches ansi.StringWidth exactly (width == 1).
+	for r := rune(0x20); r <= 0x28ff; r++ {
+		s := string(r)
+		if simple(s, 0) > 0 {
+			if got := ansi.StringWidth(s); got != 1 {
+				t.Fatalf("simple() fast-pathed rune U+%04X (%q) whose ansi.StringWidth is %d, want 1", r, s, got)
+			}
+		}
+	}
+}
