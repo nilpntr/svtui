@@ -20,33 +20,33 @@ spec:
           os: darwin
           arch: arm64
       uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_darwin_arm64.tar.gz
-      sha256: REPLACE_WITH_RELEASE_SHA256
+      sha256: 2d9fadf51dea14adc33f050240b0950c76cca3557023a874edc48890d0333f57
       bin: kubectl-sveltos
     - selector:
         matchLabels:
           os: darwin
           arch: amd64
       uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_darwin_amd64.tar.gz
-      sha256: REPLACE_WITH_RELEASE_SHA256
+      sha256: 99f8b35355b94fa82dd3aa376136d8d8f391f40cfced8a8e0ab57354806dff55
       bin: kubectl-sveltos
     - selector:
         matchLabels:
           os: linux
           arch: amd64
       uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_linux_amd64.tar.gz
-      sha256: REPLACE_WITH_RELEASE_SHA256
+      sha256: 6ca25708dd51169142644b9ed54b404dd8502f421484ed43636afd3587a6f759
       bin: kubectl-sveltos
     - selector:
         matchLabels:
           os: linux
           arch: arm64
       uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_linux_arm64.tar.gz
-      sha256: REPLACE_WITH_RELEASE_SHA256
+      sha256: 61f768cac3177d83a4fdf7db865912f3d78d68ca9c80e90983c9586bd353ba0b
       bin: kubectl-sveltos
     - selector:
         matchLabels:
           os: windows
           arch: amd64
       uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_windows_amd64.zip
-      sha256: REPLACE_WITH_RELEASE_SHA256
+      sha256: 6c07ca567bfac2d6c8cb450923812a6fe127510e54db09951fbbc5f69220b0dc
       bin: kubectl-sveltos.exe
