@@ -19,6 +19,7 @@ import (
 
 	"github.com/nilpntr/svtui/internal/k8s"
 	"github.com/nilpntr/svtui/internal/sveltos"
+	"github.com/nilpntr/svtui/internal/update"
 )
 
 // Options configures a new App instance.
@@ -295,6 +296,15 @@ type App struct {
 	watchCancel context.CancelFunc
 	watchCh     <-chan k8s.WatchUpdate
 	fetching    bool
+
+	// Self-update state
+	updater        Updater
+	updateContext  context.Context
+	release        *update.Release
+	checking       bool
+	updating       bool
+	restartPath    string
+	updateTimerGen int
 }
 
 func New(opts Options) *App {
@@ -341,7 +351,7 @@ func (a *App) Init() tea.Cmd {
 	for _, s := range a.stack {
 		cmds = append(cmds, from(s, s.Init()))
 	}
-	cmds = append(cmds, a.startSync())
+	cmds = append(cmds, a.startSync(), a.checkUpdates(false))
 	return tea.Batch(cmds...)
 }
 
@@ -442,6 +452,41 @@ func (a *App) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case wheelMsg:
 		return a.scroll()
+	case updateTickMsg:
+		if msg.gen != a.updateTimerGen {
+			return nil
+		}
+		return a.checkUpdates(false)
+	case updateCheckMsg:
+		a.checking = false
+		var cmds []tea.Cmd
+		if msg.err == nil {
+			a.release = msg.release
+			if msg.manual && msg.release == nil {
+				cmds = append(cmds, info("svtui is up to date"))
+			} else if msg.manual {
+				cmds = append(cmds, info("svtui "+msg.release.Version+" is available; press u to update and restart"))
+			}
+		} else if msg.manual {
+			cmds = append(cmds, fail(fmt.Errorf("check for updates: %w", msg.err)))
+		}
+		if updateEvery > 0 {
+			a.updateTimerGen++
+			cmds = append(cmds, updateTick(a.updateTimerGen))
+		}
+		return tea.Batch(cmds...)
+	case updateInstalledMsg:
+		a.updating = false
+		if msg.err != nil {
+			cmds := []tea.Cmd{fail(fmt.Errorf("update svtui: %w", msg.err))}
+			if updateEvery > 0 {
+				a.updateTimerGen++
+				cmds = append(cmds, updateTick(a.updateTimerGen))
+			}
+			return tea.Batch(cmds...)
+		}
+		a.restartPath = msg.path
+		return tea.Quit
 	case tea.WindowSizeMsg:
 		a.frame = lipgloss.NewStyle()
 		if msg.Width >= 40 && msg.Height >= 10 {
@@ -661,6 +706,9 @@ func (a *App) update(msg tea.Msg) tea.Cmd {
 			a.status = statusMsg{text: "Press ctrl+c again to quit"}
 			return cmd
 		}
+		if a.updating {
+			return nil
+		}
 		a.interrupt = false
 		a.status = statusMsg{}
 		switch {
@@ -686,6 +734,9 @@ func (a *App) update(msg tea.Msg) tea.Cmd {
 		}
 
 	case tea.MouseMsg:
+		if a.updating {
+			return nil
+		}
 		return a.mouse(msg)
 
 	default:
@@ -768,6 +819,8 @@ func (a *App) vim(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	a.keys = ""
 	switch msg.String() {
+	case "u":
+		return a.installUpdate()
 	case "q":
 		return a.back()
 	case "?":
@@ -917,6 +970,8 @@ func (a *App) runCommand(c string) tea.Cmd {
 		return func() tea.Msg { return toggleErrorsMsg{} }
 	case "refresh", "r":
 		return func() tea.Msg { return forceRefreshMsg{} }
+	case "update":
+		return a.installUpdate()
 	}
 
 	n, err := strconv.Atoi(c)
@@ -942,7 +997,10 @@ func (a *App) layout() {
 	if a.height >= 20 {
 		headerH = 2
 	}
-	const footerH = 2
+	footerH := 2
+	if a.release != nil {
+		footerH = 3
+	}
 	h := max(a.height-headerH-footerH, 0)
 	a.top().SetSize(a.width, h)
 	if a.picker != nil {
@@ -1019,6 +1077,9 @@ func (a *App) helpBox(height int) string {
 		back = keyQuit
 	}
 	global := []key.Binding{back, keyModeToggle, keyNSPick, keyCtxPick, keyClusterFlt, keyErrorsOnly, keyRefreshNow}
+	if a.updater != nil {
+		global = append(global, keyUpdate)
+	}
 	var items []string
 	for _, k := range slices.Concat(global, a.top().Help(), vimMoves) {
 		if h := k.Help(); h.Key != "" && (len(k.Keys()) == 0 || k.Enabled()) {
@@ -1073,7 +1134,14 @@ func (a *App) footerKeys() []key.Binding {
 	default:
 		keys = []key.Binding{keyBack, keyHelp, keyModeToggle}
 	}
-	return append(keys, a.top().Keys()...)
+	if a.updating {
+		return nil
+	}
+	keys = append(keys, a.top().Keys()...)
+	if a.release != nil && !a.top().Typing() {
+		keys = append([]key.Binding{keyUpdate}, keys...)
+	}
+	return keys
 }
 
 func (a *App) footer() string {
@@ -1089,7 +1157,11 @@ func (a *App) footer() string {
 	if a.keys != "" {
 		status = spread(status, accentStyle.Render(a.keys), a.width)
 	}
-	return status + "\n" + a.help.View(keyMap(keys))
+	footer := status + "\n" + a.help.View(keyMap(keys))
+	if notice := a.updateNotice(); notice != "" {
+		footer = infoStyle.Render(ansi.Truncate(notice, a.width, "…")) + "\n" + footer
+	}
+	return footer
 }
 
 func (a *App) View() tea.View {
@@ -1214,6 +1286,12 @@ func (a *App) mouse(msg tea.MouseMsg) tea.Cmd {
 		if a.helpOpen {
 			a.helpOpen = false
 			return nil
+		}
+		if m.Button == tea.MouseLeft && a.release != nil && m.Y >= top+h && m.Y < top+h+a.shown[2] {
+			// Clicking the update notice banner or the leading "u update" hint triggers the update.
+			if m.Y == top+h || (m.Y == top+h+a.shown[2]-1 && m.X < 24) {
+				return a.installUpdate()
+			}
 		}
 	}
 	if a.helpOpen || a.command != nil || a.picker != nil || a.confirm != nil || m.Y < top || m.Y >= top+h {

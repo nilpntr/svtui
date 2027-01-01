@@ -82,7 +82,8 @@ cosign verify-blob \
 | `r` | Force Redeploy (with confirmation) |
 | `P` | Pause or Resume resource (with confirmation) |
 | `a` | Approve manual ClusterPromotion stage (with confirmation) |
-| `:` | Open vim command line (`:ns`, `:ctx`, `:watch`, `:pull`, `:interval`, `:q`, `:qa`) |
+| `u` | Check for updates, or download, verify SHA256, and restart into a new release |
+| `:` | Open vim command line (`:ns`, `:ctx`, `:watch`, `:pull`, `:interval`, `:update`, `:q`, `:qa`) |
 | `?` | Show keybinding reference |
 
 ## Testing

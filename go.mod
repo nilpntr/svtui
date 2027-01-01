@@ -8,6 +8,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/atotto/clipboard v0.1.4
 	github.com/charmbracelet/x/ansi v0.12.1
+	golang.org/x/mod v0.41.0
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
 	sigs.k8s.io/yaml v1.6.0

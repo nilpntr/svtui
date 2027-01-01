@@ -12,6 +12,7 @@ import (
 
 	"github.com/nilpntr/svtui/internal/k8s"
 	"github.com/nilpntr/svtui/internal/sveltos"
+	"github.com/nilpntr/svtui/internal/update"
 )
 
 type fakeClient struct {
@@ -539,5 +540,70 @@ func TestCellsMatchesAnsiWidth(t *testing.T) {
 				t.Fatalf("simple() fast-pathed rune U+%04X (%q) whose ansi.StringWidth is %d, want 1", r, s, got)
 			}
 		}
+	}
+}
+
+type fakeUpdater struct {
+	rel       *update.Release
+	err       error
+	installed string
+	checks    int
+	installs  int
+}
+
+func (f *fakeUpdater) Check(context.Context) (*update.Release, error) {
+	f.checks++
+	return f.rel, f.err
+}
+
+func (f *fakeUpdater) Install(_ context.Context, rel update.Release) (string, error) {
+	f.installs++
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.installed, nil
+}
+
+func TestAutoUpdatePromptAndInstall(t *testing.T) {
+	oldUpdateEvery := updateEvery
+	updateEvery = 0
+	t.Cleanup(func() { updateEvery = oldUpdateEvery })
+
+	snap := sveltos.DemoSnapshot("mgmt-eu", sveltos.ModeWatch)
+	fc := newFakeClient(snap)
+	fu := &fakeUpdater{
+		rel: &update.Release{
+			Version: "v0.2.0",
+			Binary:  "svtui",
+		},
+		installed: "/usr/local/bin/svtui",
+	}
+
+	oldFrame, oldWheel := frameEvery, wheelEvery
+	frameEvery, wheelEvery = 0, 0
+	t.Cleanup(func() { frameEvery, wheelEvery = oldFrame, oldWheel })
+
+	app := New(Options{Client: fc, IsDark: true, Mode: sveltos.ModeWatch})
+	app.WithUpdater(context.Background(), fu)
+	t.Cleanup(app.Close)
+	d := &driver{t: t, app: app, fc: fc}
+	d.step(tea.WindowSizeMsg{Width: 160, Height: 48})
+	d.drain(app.Init())
+
+	if fu.checks != 1 {
+		t.Fatalf("expected 1 startup update check, got %d", fu.checks)
+	}
+	v := d.plainView()
+	if !strings.Contains(v, "svtui v0.2.0 is available") || !strings.Contains(v, "press u to update and restart") {
+		t.Fatalf("expected update notice in footer, got:\n%s", v)
+	}
+
+	// Press u to download, verify, install, and quit ready to restart.
+	d.press("u")
+	if fu.installs != 1 {
+		t.Fatalf("expected 1 Install call on u, got %d", fu.installs)
+	}
+	if app.RestartPath() != "/usr/local/bin/svtui" {
+		t.Fatalf("expected RestartPath /usr/local/bin/svtui, got %q", app.RestartPath())
 	}
 }

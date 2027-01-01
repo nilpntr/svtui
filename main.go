@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/nilpntr/svtui/internal/k8s"
 	"github.com/nilpntr/svtui/internal/sveltos"
 	"github.com/nilpntr/svtui/internal/ui"
+	"github.com/nilpntr/svtui/internal/update"
 )
 
 var (
@@ -98,7 +100,7 @@ func run(args []string) error {
 		return err
 	}
 	if showVersion {
-		fmt.Printf("svtui %s (commit %s, built %s)\n", version, commit, date)
+		fmt.Printf("svtui %s (commit %s, built %s)\n", update.CurrentVersion(version), commit, date)
 		return nil
 	}
 	if allNamespaces {
@@ -135,6 +137,9 @@ func run(args []string) error {
 	}
 
 	isDark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	app := ui.New(ui.Options{
 		Client:       client,
 		IsDark:       isDark,
@@ -144,6 +149,9 @@ func run(args []string) error {
 		ReadOnly:     readOnly,
 		Status:       status,
 	})
+	if u := update.New(version, os.Args[0]); u != nil {
+		app.WithUpdater(ctx, u)
+	}
 
 	p := tea.NewProgram(app)
 	hangup := make(chan os.Signal, 1)
@@ -155,5 +163,9 @@ func run(args []string) error {
 
 	_, err = p.Run()
 	app.Close()
+	if err == nil && app.RestartPath() != "" {
+		cancel()
+		return update.Restart(app.RestartPath(), args)
+	}
 	return err
 }
