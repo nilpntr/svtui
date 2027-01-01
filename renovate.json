@@ -1,0 +1,56 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "semanticCommits": "enabled",
+  "prConcurrentLimit": 5,
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "packageRules": [
+    {
+      "description": "Keep Kubernetes client-go and apimachinery versions in lockstep",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "/^k8s\\.io\\//",
+        "/^sigs\\.k8s\\.io\\//"
+      ],
+      "groupName": "kubernetes packages"
+    },
+    {
+      "description": "Group Charmbracelet v2 TUI stack updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "/^charm\\.land\\//",
+        "/^github\\.com\\/charmbracelet\\//"
+      ],
+      "groupName": "charmbracelet TUI"
+    },
+    {
+      "description": "Group golang.org/x modules",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "/^golang\\.org\\/x\\//"
+      ],
+      "groupName": "golang.org/x packages"
+    },
+    {
+      "description": "Group GitHub Actions updates and keep them as chore commits for release-please",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github-actions",
+      "semanticCommitType": "chore"
+    }
+  ]
+}
