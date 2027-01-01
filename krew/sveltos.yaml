@@ -1,0 +1,52 @@
+apiVersion: krew.googlecontainertools.github.com/v1alpha2
+kind: Plugin
+metadata:
+  name: sveltos
+spec:
+  version: v0.1.0
+  homepage: https://github.com/projectsveltos/addon-controller
+  shortDescription: Interactive TUI and workflow DAG viewer for Project Sveltos
+  description: |
+    kubectl sveltos (svtui) is a terminal interface for Project Sveltos featuring
+    live Kubernetes Watch mode, switchable Pull mode, Profile and ClusterSummary
+    failure diagnostics, interactive workflow DAGs, namespace and context switching,
+    and vim keybindings.
+  caveats: |
+    Run `kubectl sveltos` in live Watch mode, `kubectl sveltos --mode pull` for polling,
+    or `kubectl sveltos --demo` for an offline demo fleet.
+  platforms:
+    - selector:
+        matchLabels:
+          os: darwin
+          arch: arm64
+      uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_darwin_arm64.tar.gz
+      sha256: REPLACE_WITH_RELEASE_SHA256
+      bin: kubectl-sveltos
+    - selector:
+        matchLabels:
+          os: darwin
+          arch: amd64
+      uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_darwin_amd64.tar.gz
+      sha256: REPLACE_WITH_RELEASE_SHA256
+      bin: kubectl-sveltos
+    - selector:
+        matchLabels:
+          os: linux
+          arch: amd64
+      uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_linux_amd64.tar.gz
+      sha256: REPLACE_WITH_RELEASE_SHA256
+      bin: kubectl-sveltos
+    - selector:
+        matchLabels:
+          os: linux
+          arch: arm64
+      uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_linux_arm64.tar.gz
+      sha256: REPLACE_WITH_RELEASE_SHA256
+      bin: kubectl-sveltos
+    - selector:
+        matchLabels:
+          os: windows
+          arch: amd64
+      uri: https://github.com/nilpntr/svtui/releases/download/v0.1.0/kubectl-sveltos_0.1.0_windows_amd64.zip
+      sha256: REPLACE_WITH_RELEASE_SHA256
+      bin: kubectl-sveltos.exe

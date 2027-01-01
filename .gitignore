@@ -1,0 +1,4 @@
+/svtui
+/kubectl-sveltos
+/dist/
+*.sigstore.json
