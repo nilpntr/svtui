@@ -45,7 +45,7 @@ func DemoSnapshot(ctxName string, mode WatchMode) Snapshot {
 			CreatedAt: now.Add(-3 * 24 * time.Hour), Version: "v1.32.0", Ready: true,
 			ConnectionStatus: "Healthy",
 			Labels:           map[string]string{"env": "dev", "team": "platform"},
-			RawYAML:          "apiVersion: cluster.x-k8s.io/v1beta1\nkind: Cluster\nmetadata:\n  name: dev-sandbox\n  namespace: dev\nstatus:\n  phase: Provisioned\n",
+			RawYAML:          "apiVersion: cluster.x-k8s.io/v1beta2\nkind: Cluster\nmetadata:\n  name: dev-sandbox\n  namespace: dev\nstatus:\n  phase: Provisioned\n",
 		},
 	}
 

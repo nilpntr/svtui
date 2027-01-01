@@ -53,7 +53,7 @@ var (
 	gvrClassifiers        = schema.GroupVersionResource{Group: "lib.projectsveltos.io", Version: "v1beta1", Resource: "classifiers"}
 	gvrEventSources       = schema.GroupVersionResource{Group: "lib.projectsveltos.io", Version: "v1beta1", Resource: "eventsources"}
 	gvrClusterHealthCheck = schema.GroupVersionResource{Group: "lib.projectsveltos.io", Version: "v1beta1", Resource: "clusterhealthchecks"}
-	gvrCAPIClusters       = schema.GroupVersionResource{Group: "cluster.x-k8s.io", Version: "v1beta1", Resource: "clusters"}
+	gvrCAPIClusters       = schema.GroupVersionResource{Group: "cluster.x-k8s.io", Version: "v1beta2", Resource: "clusters"}
 )
 
 type resourceSpec struct {
