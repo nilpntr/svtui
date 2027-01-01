@@ -60,6 +60,7 @@ archives:
     name_template: "svtui_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
+      - LICENSE
 
   - id: kubectl-sveltos
     ids:
@@ -73,6 +74,7 @@ archives:
     name_template: "kubectl-sveltos_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
+      - LICENSE
 
 checksum:
   name_template: checksums.txt
@@ -100,17 +102,6 @@ signs:
       - "${artifact}"
       - "--yes"
     artifacts: archive
-    output: true
-
-  - id: cosign-binaries
-    cmd: cosign
-    signature: "${artifact}.sigstore.json"
-    args:
-      - sign-blob
-      - "--bundle=${signature}"
-      - "${artifact}"
-      - "--yes"
-    artifacts: binary
     output: true
 
 # Optional Apple Developer ID signing and notarization in CI when secrets are set.

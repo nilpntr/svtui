@@ -34,7 +34,34 @@ Terminal interface for [Project Sveltos](https://projectsveltos.github.io/svelto
   <img src="docs/images/promotions.png" alt="ClusterPromotion detail with per-stage rollout progress" width="49%" />
 </p>
 
-## Build and run
+## Install
+
+Download prebuilt binaries for macOS, Linux, and Windows from [GitHub Releases](https://github.com/nilpntr/svtui/releases/latest) (latest: [v0.2.2](https://github.com/nilpntr/svtui/releases/tag/v0.2.2)).
+
+### Quick install (macOS / Linux)
+
+```bash
+VERSION=0.2.2
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+
+# Download svtui and kubectl-sveltos plugin archives + checksums
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/svtui_${VERSION}_${OS}_${ARCH}.tar.gz"
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/kubectl-sveltos_${VERSION}_${OS}_${ARCH}.tar.gz"
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/checksums.txt"
+
+# Verify SHA256 checksums
+grep -E "(svtui|kubectl-sveltos)_${VERSION}_${OS}_${ARCH}\.tar\.gz$" checksums.txt | shasum -a 256 -c -
+
+# Extract and install on PATH
+tar -xzf "svtui_${VERSION}_${OS}_${ARCH}.tar.gz" svtui
+tar -xzf "kubectl-sveltos_${VERSION}_${OS}_${ARCH}.tar.gz" kubectl-sveltos
+install -m 0755 svtui kubectl-sveltos /usr/local/bin/
+```
+
+Once installed, press `u` (or run `:update`) inside `svtui` whenever a new release is available to download, verify SHA256, and restart automatically.
+
+## Build from source
 
 ```bash
 make build                       # builds and signs ./svtui and ./kubectl-sveltos
@@ -48,10 +75,10 @@ make build                       # builds and signs ./svtui and ./kubectl-svelto
 
 ## Install as a kubectl plugin
 
-Install `kubectl-sveltos` on your `PATH` to invoke it as `kubectl sveltos`:
+With `kubectl-sveltos` on your `PATH` (from the prebuilt release above or via `make install-plugin`), invoke it as `kubectl sveltos`:
 
 ```bash
-make install-plugin                     # installs signed svtui and kubectl-sveltos to ~/.local/bin
+make install-plugin                     # builds and installs signed svtui and kubectl-sveltos to ~/.local/bin
 make install-plugin INSTALL_DIR=/usr/local/bin
 kubectl plugin list                     # confirms kubectl-sveltos is discovered
 kubectl sveltos                         # launches in live Watch mode
@@ -65,19 +92,36 @@ A Krew plugin manifest template is also provided at `krew/sveltos.yaml` and publ
 
 Releases are built with GoReleaser v2 (`.goreleaser.yaml`) and GitHub Actions (`.github/workflows/release.yml`) on `v*` tags:
 
-- Builds static binaries for `svtui` and `kubectl-sveltos` across `darwin`, `linux`, and `windows` (`amd64`, `arm64`).
-- Signs `checksums.txt`, every release archive, and every compiled binary with keyless Sigstore Cosign OIDC (`*.sigstore.json` bundles) when run in CI.
-- Generates CycloneDX SBOMs via Syft and SHA256 `checksums.txt`.
+- Builds static archives for `svtui` and `kubectl-sveltos` across `darwin`, `linux`, and `windows` (`amd64`, `arm64`).
+- Signs `checksums.txt` and every release archive (`*.tar.gz`, `*.zip`) with keyless Sigstore Cosign OIDC (`*.sigstore.json` bundles).
+- Generates CycloneDX SBOMs (`*.sbom.json`) via Syft and SHA256 `checksums.txt`.
 - Signs and notarizes macOS binaries with Apple Developer ID when `MACOS_SIGN_P12` and `MACOS_NOTARY_*` secrets are set; local macOS builds are signed with `codesign` via `scripts/sign-binary.sh` (set `CODESIGN_IDENTITY` for Developer ID or default to ad-hoc signing).
 
-Verify a released binary or archive with Cosign:
+Verify a release using Cosign (pinned strictly to this repository's release workflow) and SHA256 checksums:
 
 ```bash
+VERSION=0.2.2
+ARCHIVE="kubectl-sveltos_${VERSION}_darwin_arm64.tar.gz"
+
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/${ARCHIVE}"
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/${ARCHIVE}.sigstore.json"
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/checksums.txt"
+curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/checksums.txt.sigstore.json"
+
+# Verify the release archive signature against nilpntr/svtui's release workflow
 cosign verify-blob \
-  --bundle kubectl-sveltos.sigstore.json \
-  --certificate-identity-regexp "https://github.com/.*" \
+  --bundle "${ARCHIVE}.sigstore.json" \
+  --certificate-identity-regexp "^https://github\\.com/nilpntr/svtui/\\.github/workflows/release\\.yml@refs/tags/v.*$" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  kubectl-sveltos
+  "${ARCHIVE}"
+
+# Or verify checksums.txt and check downloaded archive hashes
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp "^https://github\\.com/nilpntr/svtui/\\.github/workflows/release\\.yml@refs/tags/v.*$" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  checksums.txt
+grep "${ARCHIVE}$" checksums.txt | shasum -a 256 -c -
 ```
 
 ## Keybindings
@@ -116,3 +160,7 @@ cosign verify-blob \
 make test    # runs unit tests, UI harness tests, and real kube-apiserver + Sveltos CRD integration tests
 make lint    # runs gofmt and go vet
 ```
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
