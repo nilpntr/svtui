@@ -170,9 +170,9 @@ func (i profileItem) FilterValue() string {
 func (i profileItem) row(width int, current bool) string {
 	p, r, bg := i.profile, i.rollup, rowBG(current)
 	g, gStyle := healthGlyph(r.Health)
-	kindTag := fixedBadge("CP", 2, cAccent)
+	kindTag := softBadge(bg, current, "CP", 2, cAccent, cTintAccent)
 	if !p.IsClusterScoped() {
-		kindTag = fixedBadge("P", 2, cDone)
+		kindTag = softBadge(bg, current, "P", 2, cDone, cTintDone)
 	}
 	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + kindTag + bg.Render(" ")
 
@@ -355,9 +355,9 @@ func (i clusterItem) FilterValue() string {
 func (i clusterItem) row(width int, current bool) string {
 	c, bg := i.cluster, rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	modeBadge := fixedBadge("PUSH", 4, cAccent)
+	modeBadge := softBadge(bg, current, "PUSH", 4, cAccent, cTintAccent)
 	if c.PullMode {
-		modeBadge = fixedBadge("PULL", 4, cDone)
+		modeBadge = softBadge(bg, current, "PULL", 4, cDone, cTintDone)
 	}
 	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + modeBadge + bg.Render(" ")
 
@@ -537,7 +537,7 @@ func (i reportItem) FilterValue() string {
 func (i reportItem) row(width int, current bool) string {
 	r, bg := i.report, rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("DryRun", 6, cDone) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + softBadge(bg, current, "DryRun", 6, cDone, cTintDone) + bg.Render(" ")
 	title := flat(r.OwnerName) + " → " + flat(r.ClusterNamespace) + "/" + flat(r.ClusterName)
 	diffText := on(bg, okStyle, fmt.Sprintf("+%d", i.creates)) + bg.Render(" ") +
 		on(bg, warnStyle, fmt.Sprintf("~%d", i.updates)) + bg.Render(" ") +
@@ -585,7 +585,7 @@ func (i classifierItem) FilterValue() string {
 func (i classifierItem) row(width int, current bool) string {
 	bg := rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("Class", 6, cAccent) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + softBadge(bg, current, "Class", 6, cAccent, cTintAccent) + bg.Render(" ")
 	suffix := on(bg, errStyle, flat(i.topErr))
 	if i.topErr == "" && len(i.cl.ClassifierLabels) > 0 {
 		var parts []string
@@ -626,7 +626,7 @@ func (i eventSourceItem) FilterValue() string         { return "EventSource " + 
 func (i eventSourceItem) row(width int, current bool) string {
 	bg := rowBG(current)
 	g, gStyle := healthGlyph(sveltos.HealthHealthy)
-	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("Event", 6, cOK) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + softBadge(bg, current, "Event", 6, cOK, cTintOK) + bg.Render(" ")
 	var infoParts []string
 	if i.es.CollectResources {
 		infoParts = append(infoParts, "collect")
@@ -674,7 +674,7 @@ func (i healthCheckItem) FilterValue() string {
 func (i healthCheckItem) row(width int, current bool) string {
 	bg := rowBG(current)
 	g, gStyle := healthGlyph(i.lvl)
-	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + fixedBadge("Health", 6, cWarn) + bg.Render(" ")
+	left := cursorMark(current, bg) + on(bg, gStyle, pad(g, 2)) + softBadge(bg, current, "Health", 6, cWarn, cTintWarn) + bg.Render(" ")
 	suffix := on(bg, errStyle, flat(i.topError))
 	if i.topError == "" && i.hc.ClusterSelector != "" {
 		suffix = on(bg, dimStyle, flat(i.hc.ClusterSelector))

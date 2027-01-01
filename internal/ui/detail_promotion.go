@@ -361,7 +361,7 @@ func (d *promotionDetail) rebuild() {
 	}
 
 	var cardLines []string
-	head := badge("PROMOTION", cAccent) + " " + boldStyle.Render(flat(cp.Name)) + " " + badge(glyph+" "+lvl.String(), healthColor(lvl))
+	head := badge("ClusterPromotion", cAccent) + " " + boldStyle.Render(flat(cp.Name)) + " " + badge(glyph+" "+lvl.String(), healthColor(lvl))
 	if st, waiting := d.pendingManualStage(cp); waiting {
 		head += " " + badge("APPROVAL NEEDED: "+flat(st.Name), cWarn)
 	}

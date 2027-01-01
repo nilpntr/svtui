@@ -207,7 +207,7 @@ func (d *reportDetail) rebuild() {
 	// Header card
 	var cardLines []string
 	cardLines = append(cardLines,
-		badge("DRYRUN REPORT", cDone)+" "+boldStyle.Render(flat(r.Key()))+"  "+dimStyle.Render("created "+ago(r.CreatedAt)),
+		badge("ClusterReport", cDone)+" "+boldStyle.Render(flat(r.Key()))+"  "+badge("DRYRUN", cDone)+"  "+dimStyle.Render("created "+ago(r.CreatedAt)),
 	)
 
 	ownerStr := flat(r.OwnerName)
@@ -570,7 +570,7 @@ func (d *extraDetail) rebuildClassifier(pg *page, w int) {
 	cl := *found
 
 	cardLines := []string{
-		badge("CLASSIFIER", cAccent) + " " + boldStyle.Render(flat(cl.Name)) + "  " + dimStyle.Render("created "+ago(cl.CreatedAt)),
+		badge("Classifier", cAccent) + " " + boldStyle.Render(flat(cl.Name)) + "  " + dimStyle.Render("created "+ago(cl.CreatedAt)),
 		fmt.Sprintf("%s %s   %s %s   %s %s",
 			dimStyle.Render("Applied Labels:"), boldStyle.Render(fmt.Sprintf("%d", len(cl.ClassifierLabels))),
 			dimStyle.Render("K8s Constraints:"), boldStyle.Render(fmt.Sprintf("%d", len(cl.K8sConstraints))),
@@ -645,7 +645,7 @@ func (d *extraDetail) rebuildEventSource(pg *page, w int) {
 	}
 
 	cardLines := []string{
-		badge("EVENTSOURCE", cAccent) + " " + boldStyle.Render(flat(es.Name)) + "  " + dimStyle.Render("created "+ago(es.CreatedAt)),
+		badge("EventSource", cAccent) + " " + boldStyle.Render(flat(es.Name)) + "  " + dimStyle.Render("created "+ago(es.CreatedAt)),
 		fmt.Sprintf("%s %s   %s %s   %s %s   %s %s",
 			dimStyle.Render("CollectResources:"), collectStr,
 			dimStyle.Render("ResourceSelectors:"), boldStyle.Render(fmt.Sprintf("%d", es.SelectorCount)),
@@ -715,7 +715,7 @@ func (d *extraDetail) rebuildHealthCheck(pg *page, w int) {
 	}
 
 	cardLines := []string{
-		badge("HEALTHCHECK", cAccent) + " " + boldStyle.Render(flat(hc.Name)) + " " + badge(glyph+" "+lvl.String(), healthColor(lvl)) + "  " + dimStyle.Render("created "+ago(hc.CreatedAt)),
+		badge("ClusterHealthCheck", cAccent) + " " + boldStyle.Render(flat(hc.Name)) + " " + badge(glyph+" "+lvl.String(), healthColor(lvl)) + "  " + dimStyle.Render("created "+ago(hc.CreatedAt)),
 		fmt.Sprintf("%s %s   %s %s",
 			dimStyle.Render("ClusterSelector:"), infoStyle.Render(flat(sel)),
 			dimStyle.Render("LivenessChecks:"), boldStyle.Render(fmt.Sprintf("%d", hc.LivenessCount)),

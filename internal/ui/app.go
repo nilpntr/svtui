@@ -1012,7 +1012,9 @@ func (a *App) idle() bool {
 
 func (a *App) layout() {
 	headerH := 1
-	if a.height >= 20 {
+	if a.height >= 24 {
+		headerH = 3
+	} else if a.height >= 20 {
 		headerH = 2
 	}
 	footerH := 2
@@ -1049,7 +1051,14 @@ func (a *App) header() string {
 	for _, s := range a.stack[:len(a.stack)-1] {
 		crumb += clean(s.Title()) + " › "
 	}
+	boatTop, boatBottom := sveltosBoatLines()
+	showBoat := a.height >= 24
 	logo := badge("svtui", cAccent)
+	if showBoat {
+		logo = boatTop + logo
+	} else {
+		logo = barStyle.Render(" ") + sveltosBoatInline() + barStyle.Render(" ") + logo
+	}
 	ctxName := flat(a.env.client.Context())
 	if ctxName == "" {
 		ctxName = "default"
@@ -1092,7 +1101,10 @@ func (a *App) header() string {
 		}
 	}
 	bar := fill(left, a.width-cells(right)) + right
-	if a.height >= 20 {
+	switch {
+	case showBoat:
+		bar += "\n" + boatBottom + "\n"
+	case a.height >= 20:
 		bar += "\n"
 	}
 	return bar

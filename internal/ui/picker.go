@@ -254,9 +254,9 @@ func newClusterPicker(isDark bool, clusters []sveltos.ManagedCluster, currentKey
 				}
 				left := mark + curDot + on(bg, gStyle, pad(glyph, 2))
 
-				modeBadge := fixedBadge("PUSH", 4, cAccent)
+				modeBadge := softBadge(bg, selected, "PUSH", 4, cAccent, cTintAccent)
 				if c.PullMode {
-					modeBadge = fixedBadge("PULL", 4, cDone)
+					modeBadge = softBadge(bg, selected, "PULL", 4, cDone, cTintDone)
 				}
 				rightParts := []string{on(bg, stStyle, pad(statusText, 8)), modeBadge}
 				if ver != "" {

@@ -19,12 +19,14 @@ import (
 
 // Theme colors for dark or light terminals, modeled directly on tuig's palette.
 var (
-	cInk, cInk2, cInk3          color.Color
-	cAccent, cOK, cWarn, cCrit  color.Color
-	cDone                       color.Color // paused / dry-run / purple accents
-	cOn                         color.Color // foreground text on badges
-	cRule, cBar, cCursor, cPick color.Color
-	cAdd, cDel                  color.Color
+	cInk, cInk2, cInk3                         color.Color
+	cAccent, cOK, cWarn, cCrit                 color.Color
+	cDone                                      color.Color // paused / dry-run / purple accents
+	cOn                                        color.Color // foreground text on badges
+	cRule, cBar, cCursor, cPick                color.Color
+	cAdd, cDel                                 color.Color
+	cTintAccent, cTintDone, cTintOK, cTintWarn color.Color
+	cSailLight, cSailMid, cSailCyan            color.Color // Sveltos 3-sail brand blues
 )
 
 var (
@@ -44,6 +46,9 @@ func setTheme(isDark bool) {
 	cDone, cOn = hex("#8250df", "#bc8cff"), hex("#ffffff", "#0d1117")
 	cRule, cBar, cCursor, cPick = hex("#d0d7de", "#30363d"), hex("#eaeef2", "#1c2128"), hex("#ddf4ff", "#1c2b3d"), hex("#fbefff", "#311d48")
 	cAdd, cDel = hex("#dafbe1", "#10321f"), hex("#ffebe9", "#401619")
+	cTintAccent, cTintDone = hex("#ddf4ff", "#16263b"), hex("#fbefff", "#261b3a")
+	cTintOK, cTintWarn = hex("#dafbe1", "#12291e"), hex("#fff8c5", "#2d210d")
+	cSailLight, cSailMid, cSailCyan = hex("#54aeff", "#79c0ff"), hex("#0969da", "#2f81f7"), hex("#0891b2", "#39c5cf")
 
 	s := lipgloss.NewStyle
 	boldStyle, dimStyle, mutedStyle = s().Bold(true).Foreground(cInk), s().Foreground(cInk3), s().Foreground(cInk2)
@@ -121,8 +126,36 @@ func fixedBadge(text string, innerW int, c color.Color) string {
 	return badge(strings.Repeat(" ", left)+text+strings.Repeat(" ", right), c)
 }
 
-func pill(text string, c color.Color) string {
-	return lipgloss.NewStyle().Foreground(c).Render(text)
+// softBadge renders a subtle tinted pill for list rows so errors and cursor selection pop.
+// On the selected row it inherits the cursor background seamlessly (zero background holes).
+func softBadge(bg lipgloss.Style, current bool, text string, innerW int, fg, tintBG color.Color) string {
+	padTotal := max(innerW-cells(text), 0)
+	left := padTotal / 2
+	right := padTotal - left
+	label := " " + strings.Repeat(" ", left) + text + strings.Repeat(" ", right) + " "
+	st := lipgloss.NewStyle().Bold(true).Foreground(fg)
+	if current {
+		return st.Inherit(bg).Render(label)
+	}
+	return st.Background(tintBG).Render(label)
+}
+
+// sveltosBoatLines returns a crisp 2-line Sveltos sailboat in brand blues (width 8 cells).
+func sveltosBoatLines() (top, bottom string) {
+	l := lipgloss.NewStyle().Foreground(cSailLight)
+	m := lipgloss.NewStyle().Bold(true).Foreground(cSailMid)
+	c := lipgloss.NewStyle().Foreground(cSailCyan)
+	top = " " + l.Render("╱") + m.Render("│╲") + c.Render("╮") + "   "
+	bottom = c.Render("~") + m.Render("╰══╯") + c.Render("~") + "  "
+	return top, bottom
+}
+
+// sveltosBoatInline returns a compact 1-line Sveltos 3-sail mark for short terminals.
+func sveltosBoatInline() string {
+	l := lipgloss.NewStyle().Foreground(cSailLight)
+	m := lipgloss.NewStyle().Bold(true).Foreground(cSailMid)
+	c := lipgloss.NewStyle().Foreground(cSailCyan)
+	return on(barStyle, l, "◢") + on(barStyle, m, "◢") + on(barStyle, c, "◣")
 }
 
 func on(bg, s lipgloss.Style, text string) string { return s.Inherit(bg).Render(text) }
@@ -164,7 +197,7 @@ func healthGlyph(h sveltos.HealthLevel) (string, lipgloss.Style) {
 	case sveltos.HealthFailed:
 		return "✗", errStyle
 	case sveltos.HealthPaused:
-		return "⏸", purpleStyle
+		return "‖", purpleStyle
 	default:
 		return "○", dimStyle
 	}
@@ -310,7 +343,7 @@ func simple(s string, i int) int {
 			return 3
 		case b1 >= 0xa0 && b1 <= 0xa3: // U+2800..U+28FF (Braille)
 			return 3
-		case b1 == 0x80 && (b2 == 0xa2 || b2 == 0xa6 || b2 == 0xb9 || b2 == 0xba): // • … ‹ ›
+		case b1 == 0x80 && (b2 == 0x96 || b2 == 0xa2 || b2 == 0xa6 || b2 == 0xb9 || b2 == 0xba): // ‖ • … ‹ ›
 			return 3
 		case b1 == 0x86 && b2 >= 0x90 && b2 <= 0x93: // ← ↑ → ↓
 			return 3

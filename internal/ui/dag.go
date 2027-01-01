@@ -1091,7 +1091,7 @@ func (d *dagView) View() string {
 		on(barStyle, okStyle, "✓") + barStyle.Render(" ok ") +
 		on(barStyle, warnStyle, "●") + barStyle.Render(" active ") +
 		on(barStyle, errStyle, "✗") + barStyle.Render(" fail ") +
-		on(barStyle, purpleStyle, "⏸") + barStyle.Render(" paused ")
+		on(barStyle, purpleStyle, "‖") + barStyle.Render(" paused ")
 	header := title
 	switch {
 	case cells(title)+cells(legend)+1 <= d.width:
