@@ -24,14 +24,17 @@ import (
 
 // Options configures a new App instance.
 type Options struct {
-	Client       k8s.Client
-	IsDark       bool
-	Mode         sveltos.WatchMode
-	PollInterval time.Duration
-	Namespace    string // "" means all namespaces
-	ReadOnly     bool
-	MouseCapture bool // false by default so native terminal drag-select & copy works immediately
-	Status       string
+	Client              k8s.Client
+	IsDark              bool
+	Mode                sveltos.WatchMode
+	PollInterval        time.Duration
+	Namespace           string // "" means all namespaces
+	ReadOnly            bool
+	MouseCapture        bool // false by default so native terminal drag-select & copy works immediately
+	Status              string
+	DefaultContext      string
+	OnContextSwitch     func(name string)
+	OnSetDefaultContext func(name string) error
 }
 
 // env holds shared application state read by screens in Update/View (never mutated in commands).
@@ -146,6 +149,7 @@ type (
 	setNamespaceMsg   struct{ ns string }
 	setClusterFiltMsg struct{ key, label string }
 	switchContextMsg  struct{ name string }
+	setDefaultCtxMsg  struct{ name string }
 	confirmActionMsg  struct {
 		prompt string
 		run    func(ctx context.Context) (string, error)
@@ -231,7 +235,7 @@ func from(s screen, cmd tea.Cmd) tea.Cmd {
 			msg.by = s
 			return msg
 		case statusMsg, toggleModeMsg, forceRefreshMsg, toggleErrorsMsg,
-			setNamespaceMsg, setClusterFiltMsg, switchContextMsg, confirmActionMsg, actionDoneMsg:
+			setNamespaceMsg, setClusterFiltMsg, switchContextMsg, setDefaultCtxMsg, confirmActionMsg, actionDoneMsg:
 			return msg
 		default:
 			if reflect.TypeOf(msg).PkgPath() == teaPackage {
@@ -302,6 +306,11 @@ type App struct {
 	watchCh     <-chan k8s.WatchUpdate
 	fetching    bool
 
+	// Context preference hooks
+	defaultContext      string
+	onContextSwitch     func(name string)
+	onSetDefaultContext func(name string) error
+
 	// Self-update state
 	updater        Updater
 	updateContext  context.Context
@@ -329,11 +338,14 @@ func New(opts Options) *App {
 		namespace:    opts.Namespace,
 	}
 	a := &App{
-		env:          e,
-		stack:        []screen{newHome(e)},
-		help:         help.New(),
-		status:       statusMsg{text: opts.Status},
-		mouseCapture: opts.MouseCapture,
+		env:                 e,
+		stack:               []screen{newHome(e)},
+		help:                help.New(),
+		status:              statusMsg{text: opts.Status},
+		mouseCapture:        opts.MouseCapture,
+		defaultContext:      opts.DefaultContext,
+		onContextSwitch:     opts.OnContextSwitch,
+		onSetDefaultContext: opts.OnSetDefaultContext,
 	}
 	a.help.Styles = help.Styles{
 		Ellipsis:       dimStyle,
@@ -617,7 +629,7 @@ func (a *App) update(msg tea.Msg) tea.Cmd {
 			a.status = statusMsg{text: "List contexts: " + msg.err.Error(), err: true}
 			return nil
 		}
-		a.picker = newContextPicker(a.env.isDark, msg.ctxs)
+		a.picker = newContextPicker(a.env.isDark, msg.ctxs, a.defaultContext)
 		return a.picker.Init()
 
 	case switchContextMsg:
@@ -643,7 +655,32 @@ func (a *App) update(msg tea.Msg) tea.Cmd {
 		a.stack = a.stack[:1]
 		a.status = statusMsg{text: "Connected to context " + msg.name}
 		a.notifyScreens()
-		return a.startSync()
+		syncCmd := a.startSync()
+		if cb := a.onContextSwitch; cb != nil {
+			name := msg.name
+			return tea.Batch(syncCmd, func() tea.Msg {
+				cb(name)
+				return nil
+			})
+		}
+		return syncCmd
+
+	case setDefaultCtxMsg:
+		if a.onSetDefaultContext == nil {
+			a.status = statusMsg{text: "Default context persistence is disabled in this session", err: true}
+			return nil
+		}
+		if err := a.onSetDefaultContext(msg.name); err != nil {
+			a.status = statusMsg{text: "Save default context: " + err.Error(), err: true}
+			return nil
+		}
+		a.defaultContext = msg.name
+		if msg.name == "" {
+			a.status = statusMsg{text: "Cleared pinned default context (svtui will reopen your last used context)"}
+		} else {
+			a.status = statusMsg{text: "Pinned " + msg.name + " as default svtui startup context"}
+		}
+		return nil
 
 	case confirmActionMsg:
 		if a.env.readOnly {
@@ -965,6 +1002,17 @@ func (a *App) runCommand(c string) tea.Cmd {
 			return a.openPicker(pickContext)
 		}
 		return func() tea.Msg { return switchContextMsg{name: fields[1]} }
+	case "default-ctx", "default-context":
+		target := a.env.client.Context()
+		if len(fields) >= 2 {
+			switch fields[1] {
+			case "clear", "none", "-":
+				target = ""
+			default:
+				target = fields[1]
+			}
+		}
+		return func() tea.Msg { return setDefaultCtxMsg{name: target} }
 	case "cluster":
 		if len(fields) == 1 {
 			return a.openPicker(pickCluster)

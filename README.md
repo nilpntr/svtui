@@ -61,6 +61,24 @@ install -m 0755 svtui kubectl-sveltos /usr/local/bin/
 
 Once installed, press `u` (or run `:update`) inside `svtui` whenever a new release is available to download, verify SHA256, and restart automatically.
 
+## Default and remembered context
+
+`svtui` automatically remembers the last kubeconfig context you used in `~/.config/svtui/config.yaml` and reopens it on your next launch even if your `kubectl` current-context changed. You can also pin a fixed default context (for example your Sveltos management cluster):
+
+```bash
+svtui --set-default-context mothership-aks-prd-we   # pin default context in ~/.config/svtui/config.yaml
+svtui --clear-default-context                       # clear pinned default (reverts to last used)
+svtui --current-context                             # one-off run using kubectl's current-context
+SVTUI_CONTEXT=mothership-aks-prd-we svtui           # override via env var
+```
+
+Inside the TUI:
+- Press `C`, highlight a context, and press `ctrl+s` to pin or unpin it as your default context.
+- Or run `:default-ctx` (pins current context), `:default-ctx <name>`, or `:default-ctx clear`.
+- Set `rememberLastContext: false` in `~/.config/svtui/config.yaml` if you prefer falling back to `kubectl`'s active context when no default is pinned.
+
+Startup precedence: `--context` > `--current-context` > `SVTUI_CONTEXT` > `defaultContext` > `lastContext` > active `kubectl` context. If a saved context is missing from the active kubeconfig, `svtui` falls back to `kubectl`'s current context automatically.
+
 ## Build from source
 
 ```bash
@@ -144,14 +162,14 @@ grep "${ARCHIVE}$" checksums.txt | shasum -a 256 -c -
 | `m` | Toggle live Watch mode and Pull mode |
 | `R` | Force immediate refresh |
 | `N` / `0` | Open Namespace picker / switch to all namespaces |
-| `C` | Open Kubeconfig Context picker |
+| `C` | Open Kubeconfig Context picker (`ctrl+s` pins/unpins highlighted context as default) |
 | `c` | Open Managed Cluster filter picker |
 | `e` | Toggle Errors-only filter |
 | `r` | Force Redeploy (with confirmation) |
 | `P` | Pause or Resume resource (with confirmation) |
 | `a` | Approve manual ClusterPromotion stage (with confirmation) |
 | `u` | Check for updates, or download, verify SHA256, and restart into a new release |
-| `:` | Open vim command line (`:ns`, `:ctx`, `:watch`, `:pull`, `:interval`, `:mouse`, `:update`, `:q`, `:qa`) |
+| `:` | Open vim command line (`:ns`, `:ctx`, `:default-ctx`, `:watch`, `:pull`, `:interval`, `:mouse`, `:update`, `:q`, `:qa`) |
 | `?` | Show keybinding reference |
 
 ## Testing

@@ -27,6 +27,7 @@ type pickerItem struct {
 	current    bool
 	render     func(width int, selected bool) string
 	onSelect   func() tea.Msg
+	onPin      func() tea.Msg
 }
 
 type pickerOverlay struct {
@@ -128,13 +129,14 @@ func newNamespacePicker(isDark bool, infos []sveltos.NamespaceInfo, current stri
 	return newPickerBase(isDark, pickNamespace, "Switch Namespace", "filter namespaces…", items)
 }
 
-func newContextPicker(isDark bool, ctxs []sveltos.ContextInfo) *pickerOverlay {
+func newContextPicker(isDark bool, ctxs []sveltos.ContextInfo, defaultCtx string) *pickerOverlay {
 	items := make([]pickerItem, 0, len(ctxs))
 	for _, c := range ctxs {
 		c := c
 		name := flat(c.Name)
 		server := flat(c.Server)
 		ns := flat(c.Namespace)
+		isDefault := defaultCtx != "" && c.Name == defaultCtx
 		filterText := strings.Join([]string{name, flat(c.Cluster), server, ns}, " ")
 		items = append(items, pickerItem{
 			filterText: filterText,
@@ -155,6 +157,9 @@ func newContextPicker(isDark bool, ctxs []sveltos.ContextInfo) *pickerOverlay {
 				left := mark + curDot
 
 				var rightParts []string
+				if isDefault {
+					rightParts = append(rightParts, softBadge(bg, selected, "default", 7, cWarn, cTintWarn))
+				}
 				if ns != "" {
 					rightParts = append(rightParts, on(bg, infoStyle, "ns:"+ns))
 				}
@@ -170,6 +175,12 @@ func newContextPicker(isDark bool, ctxs []sveltos.ContextInfo) *pickerOverlay {
 			},
 			onSelect: func() tea.Msg {
 				return switchContextMsg{name: c.Name}
+			},
+			onPin: func() tea.Msg {
+				if isDefault {
+					return setDefaultCtxMsg{name: ""}
+				}
+				return setDefaultCtxMsg{name: c.Name}
 			},
 		})
 	}
@@ -297,6 +308,14 @@ func (p *pickerOverlay) Update(msg tea.Msg) (cmd tea.Cmd, done bool, result tea.
 			}
 			fn := p.filtered[p.cursor].onSelect
 			return nil, true, fn
+		case "ctrl+s":
+			if len(p.filtered) == 0 || p.cursor < 0 || p.cursor >= len(p.filtered) {
+				return nil, false, nil
+			}
+			if fn := p.filtered[p.cursor].onPin; fn != nil {
+				return nil, true, fn
+			}
+			return nil, false, nil
 		case "down", "ctrl+j", "ctrl+n", "tab":
 			p.move(1)
 			return nil, false, nil
@@ -473,7 +492,11 @@ func (p *pickerOverlay) View() string {
 	}
 
 	body = append(body, sep)
-	footer := dimStyle.Render("↑↓ / ctrl+j,k move · enter select · esc cancel")
+	hintText := "↑↓ / ctrl+j,k move · enter select · esc cancel"
+	if p.kind == pickContext {
+		hintText = "↑↓ / ctrl+j,k move · enter select · ctrl+s pin default · esc cancel"
+	}
+	footer := dimStyle.Render(hintText)
 	body = append(body, ansi.Truncate(footer, innerW, "…"))
 
 	return boxStyle.Render(strings.Join(body, "\n"))

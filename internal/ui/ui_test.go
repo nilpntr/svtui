@@ -251,6 +251,8 @@ func (d *driver) press(k string) {
 		d.step(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	case "ctrl+u":
 		d.step(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	case "ctrl+s":
+		d.step(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	default:
 		for _, r := range k {
 			d.step(tea.KeyPressMsg{Code: r, Text: string(r)})
@@ -687,5 +689,60 @@ func TestNoLineOverflowAndSelectCopyMode(t *testing.T) {
 		check("help")
 		d.press("esc")
 		d.press("1gt")
+	}
+
+	// Verify last-used context callback and default context pinning (ctrl+s in C picker + :default-ctx).
+	var switchedTo []string
+	var pinnedDefault string
+	d2 := startApp(t, Options{
+		IsDark: true,
+		Mode:   sveltos.ModeWatch,
+		OnContextSwitch: func(name string) {
+			switchedTo = append(switchedTo, name)
+		},
+		OnSetDefaultContext: func(name string) error {
+			pinnedDefault = name
+			return nil
+		},
+	}, newFakeClient(sveltos.DemoSnapshot("mgmt-eu", sveltos.ModeWatch)))
+
+	// Pin via :default-ctx (uses current context).
+	d2.press(":")
+	d2.press("default-ctx")
+	d2.press("enter")
+	if pinnedDefault != "mgmt-eu" {
+		t.Fatalf("expected :default-ctx to pin mgmt-eu, got %q", pinnedDefault)
+	}
+
+	// Open C picker, verify default badge renders, press ctrl+s to unpin mgmt-eu, then move to mgmt-b and pin it.
+	d2.press("C")
+	if !strings.Contains(d2.plainView(), "default") {
+		t.Fatalf("expected default badge in context picker")
+	}
+	d2.press("ctrl+s")
+	if pinnedDefault != "" {
+		t.Fatalf("expected ctrl+s on pinned context to clear default, got %q", pinnedDefault)
+	}
+
+	// Switch to mgmt-b and verify OnContextSwitch recorded it.
+	d2.press("C")
+	d2.press("mgmt-b")
+	d2.press("enter")
+	if len(switchedTo) != 1 || switchedTo[0] != "mgmt-b" {
+		t.Fatalf("expected OnContextSwitch([mgmt-b]), got %v", switchedTo)
+	}
+
+	// Clear via :default-ctx clear.
+	d2.press(":")
+	d2.press("default-ctx mgmt-b")
+	d2.press("enter")
+	if pinnedDefault != "mgmt-b" {
+		t.Fatalf("expected :default-ctx mgmt-b to pin mgmt-b, got %q", pinnedDefault)
+	}
+	d2.press(":")
+	d2.press("default-ctx clear")
+	d2.press("enter")
+	if pinnedDefault != "" {
+		t.Fatalf("expected :default-ctx clear to clear default, got %q", pinnedDefault)
 	}
 }
