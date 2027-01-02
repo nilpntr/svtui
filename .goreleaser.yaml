@@ -125,6 +125,28 @@ sboms:
   - id: archive-sbom
     artifacts: archive
 
+krews:
+  - name: sveltos
+    ids:
+      - kubectl-sveltos
+    homepage: https://github.com/nilpntr/svtui
+    short_description: Interactive TUI and workflow DAG viewer for Project Sveltos
+    description: |
+      kubectl sveltos (svtui) is a terminal interface for Project Sveltos featuring
+      live Kubernetes Watch mode, switchable Pull mode, Profile and ClusterSummary
+      failure diagnostics, interactive workflow DAGs, namespace and context switching,
+      and vim keybindings.
+    caveats: |
+      Run `kubectl sveltos` in live Watch mode, `kubectl sveltos --mode pull` for polling,
+      or `kubectl sveltos --demo` for an offline demo fleet.
+    skip_upload: auto
+    commit_msg_template: "chore(krew): update sveltos plugin to {{ .Tag }}"
+    repository:
+      owner: '{{ if .Env.KREW_INDEX_OWNER }}{{ .Env.KREW_INDEX_OWNER }}{{ else }}nilpntr{{ end }}'
+      name: '{{ if .Env.KREW_INDEX_REPO }}{{ .Env.KREW_INDEX_REPO }}{{ else }}svtui{{ end }}'
+      branch: main
+      token: '{{ .Env.GITHUB_TOKEN }}'
+
 # release-please owns the GitHub release and changelog; GoReleaser attaches binaries.
 release:
   mode: keep-existing

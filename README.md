@@ -36,12 +36,12 @@ Terminal interface for [Project Sveltos](https://projectsveltos.github.io/svelto
 
 ## Install
 
-Download prebuilt binaries for macOS, Linux, and Windows from [GitHub Releases](https://github.com/nilpntr/svtui/releases/latest) (latest: [v0.2.3](https://github.com/nilpntr/svtui/releases/tag/v0.2.3)).
+Download prebuilt binaries for macOS, Linux, and Windows from [GitHub Releases](https://github.com/nilpntr/svtui/releases/latest) (latest: [v0.3.0](https://github.com/nilpntr/svtui/releases/tag/v0.3.0)).
 
 ### Quick install (macOS / Linux)
 
 ```bash
-VERSION=0.2.3
+VERSION=0.3.0
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
@@ -104,7 +104,14 @@ kubectl sveltos -n prod --mode pull
 kubectl sveltos --demo
 ```
 
-A Krew plugin manifest template is also provided at `krew/sveltos.yaml` and published automatically by GoReleaser when `KREW_INDEX_OWNER` and `KREW_INDEX_REPO` are configured.
+Or install via [Krew](https://krew.sigs.k8s.io/) directly from this repository's GoReleaser-maintained Krew manifest (`plugins/sveltos.yaml`):
+
+```bash
+kubectl krew index add svtui https://github.com/nilpntr/svtui.git
+kubectl krew install svtui/sveltos
+```
+
+GoReleaser updates `plugins/sveltos.yaml` automatically on every release (or publishes to an external Krew index repo when `KREW_INDEX_OWNER` and `KREW_INDEX_REPO` repository variables are set).
 
 ## Releases and binary signing
 
@@ -118,7 +125,7 @@ Releases are built with GoReleaser v2 (`.goreleaser.yaml`) and GitHub Actions (`
 Verify a release using Cosign (pinned strictly to this repository's release workflow) and SHA256 checksums:
 
 ```bash
-VERSION=0.2.3
+VERSION=0.3.0
 ARCHIVE="kubectl-sveltos_${VERSION}_darwin_arm64.tar.gz"
 
 curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/${ARCHIVE}"
