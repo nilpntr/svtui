@@ -111,14 +111,14 @@ curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/chec
 # Verify the release archive signature against nilpntr/svtui's release workflow
 cosign verify-blob \
   --bundle "${ARCHIVE}.sigstore.json" \
-  --certificate-identity-regexp "^https://github\\.com/nilpntr/svtui/\\.github/workflows/release\\.yml@refs/tags/v.*$" \
+  --certificate-identity-regexp "^https://github\\.com/nilpntr/svtui/\\.github/workflows/release\\.yml@refs/(tags/v.*|heads/main)$" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   "${ARCHIVE}"
 
 # Or verify checksums.txt and check downloaded archive hashes
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp "^https://github\\.com/nilpntr/svtui/\\.github/workflows/release\\.yml@refs/tags/v.*$" \
+  --certificate-identity-regexp "^https://github\\.com/nilpntr/svtui/\\.github/workflows/release\\.yml@refs/(tags/v.*|heads/main)$" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 grep "${ARCHIVE}$" checksums.txt | shasum -a 256 -c -
