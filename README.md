@@ -36,12 +36,12 @@ Terminal interface for [Project Sveltos](https://projectsveltos.github.io/svelto
 
 ## Install
 
-Download prebuilt binaries for macOS, Linux, and Windows from [GitHub Releases](https://github.com/nilpntr/svtui/releases/latest) (latest: [v0.2.2](https://github.com/nilpntr/svtui/releases/tag/v0.2.2)).
+Download prebuilt binaries for macOS, Linux, and Windows from [GitHub Releases](https://github.com/nilpntr/svtui/releases/latest) (latest: [v0.2.3](https://github.com/nilpntr/svtui/releases/tag/v0.2.3)).
 
 ### Quick install (macOS / Linux)
 
 ```bash
-VERSION=0.2.2
+VERSION=0.2.3
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
@@ -100,7 +100,7 @@ Releases are built with GoReleaser v2 (`.goreleaser.yaml`) and GitHub Actions (`
 Verify a release using Cosign (pinned strictly to this repository's release workflow) and SHA256 checksums:
 
 ```bash
-VERSION=0.2.2
+VERSION=0.2.3
 ARCHIVE="kubectl-sveltos_${VERSION}_darwin_arm64.tar.gz"
 
 curl -fsSLO "https://github.com/nilpntr/svtui/releases/download/v${VERSION}/${ARCHIVE}"

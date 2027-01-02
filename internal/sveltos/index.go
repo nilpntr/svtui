@@ -246,7 +246,7 @@ func rollupProfileIndexed(p Profile, owned []ClusterSummary, allProfiles map[str
 			}
 		}
 		for _, fs := range cs.FeatureSummaries {
-			if fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0 {
+			if FeatureHasActiveDrift(fs) {
 				r.Drifted++
 			}
 		}

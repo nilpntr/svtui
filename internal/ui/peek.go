@@ -375,11 +375,13 @@ func renderSummaryPreview(cs sveltos.ClusterSummary, width int) page {
 				pg.add("      " + errStyle.Render(wl))
 			}
 		}
-		if fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0 {
-			pg.add("      " + warnStyle.Render(fmt.Sprintf("Drift: %d resource(s) (last %s)", len(fs.DriftHistory.Resources), ago(fs.DriftHistory.LastDetectedTime))))
-			for _, dr := range fs.DriftHistory.Resources[:min(len(fs.DriftHistory.Resources), 4)] {
+		if activeDrift := sveltos.FeatureActiveDriftedResources(fs); len(activeDrift) > 0 {
+			pg.add("      " + warnStyle.Render(fmt.Sprintf("Drift: %d resource(s) (last %s)", len(activeDrift), ago(sveltos.FeatureDriftLastDetected(fs)))))
+			for _, dr := range activeDrift[:min(len(activeDrift), 4)] {
 				pg.add("        " + mutedStyle.Render(fmt.Sprintf("%s %s/%s", flat(dr.Kind), flat(dr.Namespace), flat(dr.Name))))
 			}
+		} else if fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0 {
+			pg.add("      " + dimStyle.Render(fmt.Sprintf("Drift history: %d resolved (last %s)", len(fs.DriftHistory.Resources), ago(sveltos.FeatureDriftLastDetected(fs)))))
 		}
 	}
 

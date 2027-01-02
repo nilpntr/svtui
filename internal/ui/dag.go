@@ -1234,7 +1234,7 @@ func featureHealth(fs sveltos.FeatureSummary) (sveltos.HealthLevel, bool) {
 		return sveltos.HealthProgressing, true
 	case fs.Status == sveltos.StatusBlocked:
 		return sveltos.HealthWarning, false
-	case fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0:
+	case sveltos.FeatureHasActiveDrift(fs):
 		return sveltos.HealthWarning, false
 	case fs.Status == sveltos.StatusProvisioned:
 		return sveltos.HealthHealthy, false
@@ -1254,8 +1254,8 @@ func featureSublabel(fs sveltos.FeatureSummary) string {
 	if fs.ConsecutiveFailures > 1 {
 		parts = append(parts, fmt.Sprintf("×%d", fs.ConsecutiveFailures))
 	}
-	if fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0 {
-		parts = append(parts, fmt.Sprintf("drift:%d", len(fs.DriftHistory.Resources)))
+	if activeDrift := sveltos.FeatureActiveDriftedResources(fs); len(activeDrift) > 0 {
+		parts = append(parts, fmt.Sprintf("drift:%d", len(activeDrift)))
 	}
 	return strings.Join(parts, " · ")
 }

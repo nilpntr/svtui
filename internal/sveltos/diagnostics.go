@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // FeatureIsFailed reports whether a FeatureStatus represents a failure.
@@ -14,6 +15,62 @@ func FeatureIsFailed(s FeatureStatus) bool {
 // FeatureIsActive reports whether a FeatureStatus is in-flight.
 func FeatureIsActive(s FeatureStatus) bool {
 	return s == StatusProvisioning || s == StatusRemoving || s == StatusAgentRemoving
+}
+
+// FeatureDriftLastDetected returns the most recent drift detection timestamp recorded on fs.
+func FeatureDriftLastDetected(fs FeatureSummary) time.Time {
+	if fs.DriftHistory == nil {
+		return time.Time{}
+	}
+	latest := fs.DriftHistory.LastDetectedTime
+	for _, dr := range fs.DriftHistory.Resources {
+		if dr.DetectedTime.After(latest) {
+			latest = dr.DetectedTime
+		}
+	}
+	return latest
+}
+
+// DriftedResourceIsActive reports whether a recorded drift entry has not yet been
+// corrected by a subsequent successful apply. Sveltos DriftHistory is append-only
+// and retains resolved entries after redeploy.
+func DriftedResourceIsActive(fs FeatureSummary, dr DriftedResource) bool {
+	if fs.Status == StatusProvisioned && !fs.LastAppliedTime.IsZero() {
+		ts := dr.DetectedTime
+		if ts.IsZero() && fs.DriftHistory != nil {
+			ts = fs.DriftHistory.LastDetectedTime
+		}
+		if !ts.IsZero() && !ts.After(fs.LastAppliedTime) {
+			return false
+		}
+	}
+	return true
+}
+
+// FeatureActiveDriftedResources returns only drift records that have not been
+// superseded by a newer successful Provisioned apply.
+func FeatureActiveDriftedResources(fs FeatureSummary) []DriftedResource {
+	if fs.DriftHistory == nil || len(fs.DriftHistory.Resources) == 0 {
+		return nil
+	}
+	if fs.Status != StatusProvisioned || fs.LastAppliedTime.IsZero() {
+		return fs.DriftHistory.Resources
+	}
+	if last := FeatureDriftLastDetected(fs); !last.IsZero() && !last.After(fs.LastAppliedTime) {
+		return nil
+	}
+	var active []DriftedResource
+	for _, dr := range fs.DriftHistory.Resources {
+		if DriftedResourceIsActive(fs, dr) {
+			active = append(active, dr)
+		}
+	}
+	return active
+}
+
+// FeatureHasActiveDrift reports whether fs has any uncorrected configuration drift.
+func FeatureHasActiveDrift(fs FeatureSummary) bool {
+	return len(FeatureActiveDriftedResources(fs)) > 0
 }
 
 // SummaryHealth computes the overall health level and structured diagnostics of a ClusterSummary.
@@ -85,13 +142,13 @@ func SummaryHealth(cs ClusterSummary) (HealthLevel, []Diagnostic) {
 			progressing = true
 		}
 
-		if fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0 {
+		if activeDrift := FeatureActiveDriftedResources(fs); len(activeDrift) > 0 {
 			warn = true
 			diags = append(diags, Diagnostic{
 				Severity: "WARN",
 				Source:   fs.FeatureID + "/Drift",
-				Summary:  fmt.Sprintf("%d drifted resource(s) detected", len(fs.DriftHistory.Resources)),
-				Detail:   driftSummary(fs.DriftHistory),
+				Summary:  fmt.Sprintf("%d drifted resource(s) detected", len(activeDrift)),
+				Detail:   driftResourcesSummary(activeDrift, fs.DriftHistory != nil && fs.DriftHistory.Truncated),
 			})
 		}
 	}
@@ -167,19 +224,19 @@ func SummaryHealth(cs ClusterSummary) (HealthLevel, []Diagnostic) {
 	}
 }
 
-func driftSummary(d *DriftHistory) string {
-	if d == nil || len(d.Resources) == 0 {
+func driftResourcesSummary(resources []DriftedResource, truncated bool) string {
+	if len(resources) == 0 {
 		return ""
 	}
-	parts := make([]string, 0, min(len(d.Resources), 3))
-	for _, r := range d.Resources[:min(len(d.Resources), 3)] {
+	parts := make([]string, 0, min(len(resources), 3))
+	for _, r := range resources[:min(len(resources), 3)] {
 		if r.Namespace != "" {
 			parts = append(parts, fmt.Sprintf("%s %s/%s", r.Kind, r.Namespace, r.Name))
 		} else {
 			parts = append(parts, fmt.Sprintf("%s %s", r.Kind, r.Name))
 		}
 	}
-	if len(d.Resources) > 3 || d.Truncated {
+	if len(resources) > 3 || truncated {
 		parts = append(parts, "…")
 	}
 	return strings.Join(parts, ", ")
@@ -288,7 +345,7 @@ func RollupProfile(p Profile, summaries []ClusterSummary, allProfiles map[string
 			}
 		}
 		for _, fs := range cs.FeatureSummaries {
-			if fs.DriftHistory != nil && len(fs.DriftHistory.Resources) > 0 {
+			if FeatureHasActiveDrift(fs) {
 				r.Drifted++
 			}
 		}

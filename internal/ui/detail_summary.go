@@ -578,8 +578,10 @@ func (d *summaryDetail) renderOverview(pg *page, w int) {
 	type driftEntry struct {
 		featureID string
 		res       sveltos.DriftedResource
+		active    bool
 	}
 	var drifted []driftEntry
+	activeDriftCount := 0
 	driftTruncated := false
 	for _, fs := range cs.FeatureSummaries {
 		if fs.DriftHistory == nil {
@@ -589,11 +591,25 @@ func (d *summaryDetail) renderOverview(pg *page, w int) {
 			driftTruncated = true
 		}
 		for _, dr := range fs.DriftHistory.Resources {
-			drifted = append(drifted, driftEntry{featureID: fs.FeatureID, res: dr})
+			act := sveltos.DriftedResourceIsActive(fs, dr)
+			if act {
+				activeDriftCount++
+			}
+			drifted = append(drifted, driftEntry{featureID: fs.FeatureID, res: dr, active: act})
 		}
 	}
 	if len(drifted) > 0 {
-		pg.section(fmt.Sprintf("Drift History (%d drifted)", len(drifted)), w)
+		resolvedCount := len(drifted) - activeDriftCount
+		var heading string
+		switch {
+		case activeDriftCount > 0 && resolvedCount > 0:
+			heading = fmt.Sprintf("Drift History (%d active · %d resolved)", activeDriftCount, resolvedCount)
+		case activeDriftCount > 0:
+			heading = fmt.Sprintf("Drift History (%d drifted)", activeDriftCount)
+		default:
+			heading = fmt.Sprintf("Drift History (%d historical · resolved)", resolvedCount)
+		}
+		pg.section(heading, w)
 		for _, item := range drifted {
 			dr := item.res
 			kind := flat(dr.Kind)
@@ -616,14 +632,26 @@ func (d *summaryDetail) renderOverview(pg *page, w int) {
 			if !dr.DetectedTime.IsZero() {
 				detected = "  " + dimStyle.Render("detected "+ago(dr.DetectedTime))
 			}
-			pg.add(fmt.Sprintf("  %s %s  %s  %s%s%s",
-				warnStyle.Bold(true).Render("▲"),
-				warnStyle.Render("["+flat(item.featureID)+"]"),
-				warnStyle.Bold(true).Render(kind),
-				warnStyle.Render(name),
-				helmInfo,
-				detected,
-			))
+			if item.active {
+				pg.add(fmt.Sprintf("  %s %s  %s  %s%s%s",
+					warnStyle.Bold(true).Render("▲"),
+					warnStyle.Render("["+flat(item.featureID)+"]"),
+					warnStyle.Bold(true).Render(kind),
+					warnStyle.Render(name),
+					helmInfo,
+					detected,
+				))
+			} else {
+				pg.add(fmt.Sprintf("  %s %s  %s  %s%s%s  %s",
+					okStyle.Render("✓"),
+					dimStyle.Render("["+flat(item.featureID)+"]"),
+					mutedStyle.Render(kind),
+					mutedStyle.Render(name),
+					helmInfo,
+					detected,
+					dimStyle.Render("resolved"),
+				))
+			}
 		}
 		if driftTruncated {
 			pg.add("  " + dimStyle.Render("… additional drifted resources truncated by controller"))
